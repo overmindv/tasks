@@ -37,9 +37,7 @@ func New(pool *pgxpool.Pool) *Postgres {
 
 // Ping проверяет доступность PostgreSQL.
 func (r *Postgres) Ping(ctx context.Context) error {
-	statement := jet.SELECT(jet.RawInt("1"))
-	query, args := statementSQL(statement)
-	if err := r.query.QueryRow(ctx, query, args...).Scan(new(int)); err != nil {
+	if err := queryRow(ctx, r.query, jet.SELECT(jet.Int(1))).Scan(new(int)); err != nil {
 		return fmt.Errorf("ping postgres: %w", err)
 	}
 
@@ -81,13 +79,32 @@ func notFound(err error, code, message string) error {
 	return err
 }
 
-// statementSQL сериализует Jet statement в параметризованный SQL.
-func statementSQL(statement interface {
-	Sql() (string, []interface{})
-}) (string, []any) {
+// execStmt, queryRows и queryRow передают SQL и аргументы Jet драйверу pgx.
+func execStmt(ctx context.Context, db querier, statement jet.Statement) (pgconn.CommandTag, error) {
 	query, args := statement.Sql()
 
-	return query, args
+	return db.Exec(ctx, query, args...)
+}
+
+func queryRows(ctx context.Context, db querier, statement jet.Statement) (pgx.Rows, error) {
+	query, args := statement.Sql()
+
+	return db.Query(ctx, query, args...)
+}
+
+func queryRow(ctx context.Context, db querier, statement jet.Statement) pgx.Row {
+	query, args := statement.Sql()
+
+	return db.QueryRow(ctx, query, args...)
+}
+
+// param передаёт исходное значение кодеку pgx, включая UUID, массивы и NULL.
+func param(value any) jet.Expression {
+	return jet.Raw(":value", jet.RawArgs{":value": value})
+}
+
+func uuidArray(value any) jet.Array[jet.StringExpression] {
+	return jet.ArrayExp[jet.StringExpression](jet.CAST(param(value)).AS("uuid[]"))
 }
 
 // uuidExpressions преобразует UUID в Jet-выражения для IN.
