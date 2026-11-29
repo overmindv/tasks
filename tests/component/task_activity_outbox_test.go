@@ -10,9 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/overmindv/parker"
+	postgresadapter "github.com/overmindv/tasks/internal/adapter/postgres"
 )
 
-// Activity outbox задачи публикуется стандартным PgOutbox. Тест проверяет схему
+// Activity outbox задачи публикуется parker dispatcher через ActivityOutbox. Тест проверяет схему
 // после owner-миграций 202611240001/0002: claim/lease, ack по token, retry
 // до exhausted, replay с audit и отказ смешанного rollout со старым worker.
 func TestTaskActivityOutboxLeasePostgres(t *testing.T) {
@@ -22,7 +23,7 @@ func TestTaskActivityOutboxLeasePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	outbox := parker.NewPgOutbox(pool)
+	outbox := postgresadapter.NewActivityOutbox(pool)
 
 	ackID := insertActivityEvent(t, ctx, pool, 0)
 	defer cleanupActivityEvents(t, ctx, pool, ackID)
@@ -54,7 +55,7 @@ func TestTaskActivityOutboxRetryAndReplayPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	outbox := parker.NewPgOutbox(pool)
+	outbox := postgresadapter.NewActivityOutbox(pool)
 
 	id := insertActivityEvent(t, ctx, pool, 7)
 	defer cleanupActivityEvents(t, ctx, pool, id)
@@ -101,7 +102,7 @@ func TestTaskActivityOutboxExpiredLeasePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	outbox := parker.NewPgOutbox(pool)
+	outbox := postgresadapter.NewActivityOutbox(pool)
 
 	id := insertActivityEvent(t, ctx, pool, 0)
 	defer cleanupActivityEvents(t, ctx, pool, id)
@@ -142,7 +143,7 @@ func cleanupActivityEvents(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	}
 }
 
-func claimActivityEvent(t *testing.T, ctx context.Context, outbox *parker.PgOutbox, id string) parker.OutboxRecord {
+func claimActivityEvent(t *testing.T, ctx context.Context, outbox *postgresadapter.ActivityOutbox, id string) parker.OutboxRecord {
 	t.Helper()
 	for range 10 {
 		records, err := outbox.FetchPending(ctx, 100)

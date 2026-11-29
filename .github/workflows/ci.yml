@@ -76,7 +76,9 @@ jobs:
       - name: Check generated Jet models
         env:
           JET_DATABASE_DSN: ${{ env.COMPONENT_TEST_DSN }}
-        run: make jet-check
+        run: |
+          make jet-check
+          sh tests/contract/jet_output_guard_test.sh
 
   # E2E-CI отключён# e2e:
   #   permissions:
