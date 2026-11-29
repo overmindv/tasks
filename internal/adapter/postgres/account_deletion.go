@@ -21,11 +21,13 @@ var (
 
 func lockPrivacyActor(user jet.StringExpression) jet.SelectStatement {
 	key := jet.String("tasks-user:").CONCAT(jet.CAST(user).AS_TEXT())
+
 	return advisoryLock(hashedLockKey(key))
 }
 
 func incrementPrivacyEpoch() jet.Statement {
 	c := journalClock
+
 	return c.UPDATE(c.PrivacyEpoch).SET(c.PrivacyEpoch.ADD(jet.Int(1))).WHERE(c.Singleton)
 }
 
@@ -114,6 +116,7 @@ func isOutcomeLearner(user jet.StringExpression) jet.BoolExpression {
 	// Ключи зафиксированы в выражении частичного индекса privacy learner.
 	body := jet.BinaryOperator(outcomeOutbox.Payload, jet.RawString("'payload'"), "->")
 	learner := jet.StringExp(jet.BinaryOperator(body, jet.RawString("'learner_id'"), "->>"))
+
 	return learner.EQ(jet.CAST(user).AS_TEXT()).AND(outcomeOutbox.Payload.IS_NOT_NULL())
 }
 
@@ -205,7 +208,7 @@ func retireAggregates(codeIDs, choiceIDs []uuid.UUID) jet.Statement {
 func verdictAfterRawExpiry() jet.Expression {
 	cs := codeSubmissions
 
-	return jet.CASE().WHEN(cs.Status.EQ(queued)).THEN(jet.Text("cancelled")).ELSE(cs.Verdict)
+	return jet.CASE().WHEN(cs.Status.EQ(queued)).THEN(jet.Text("cancelled")).ELSE(cs.Verdict) //nolint:misspell // значение закреплено CHECK в миграции
 }
 
 func (r *Postgres) PrivacyPosition(ctx context.Context) (int64, error) {

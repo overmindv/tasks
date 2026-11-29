@@ -88,9 +88,9 @@ func (r *Postgres) ListRatedUsers(ctx context.Context, topicIDs *[]uuid.UUID, li
 		FROM(acceptedAttempts).ORDER_BY(user.ASC(), task.ASC(), s.CreatedAt.From(acceptedAttempts).ASC(), s.ID.From(acceptedAttempts).ASC())
 	firstUser := s.UserID.From(firstAccepted)
 	points := jet.CASE(v.Difficulty).
-		WHEN(jet.String("easy")).THEN(jet.Int32(int32(domain.RatingPoints("easy")))).
-		WHEN(jet.String("medium")).THEN(jet.Int32(int32(domain.RatingPoints("medium")))).
-		WHEN(jet.String("hard")).THEN(jet.Int32(int32(domain.RatingPoints("hard")))).
+		WHEN(jet.String("easy")).THEN(jet.CAST(jet.Int(int64(domain.RatingPoints("easy")))).AS_INTEGER()).
+		WHEN(jet.String("medium")).THEN(jet.CAST(jet.Int(int64(domain.RatingPoints("medium")))).AS_INTEGER()).
+		WHEN(jet.String("hard")).THEN(jet.CAST(jet.Int(int64(domain.RatingPoints("hard")))).AS_INTEGER()).
 		ELSE(jet.Int32(0))
 	score := jet.CAST(jet.SUM(jet.IntExp(points))).AS_INTEGER()
 	statement := jet.SELECT(firstUser, jet.CAST(jet.COUNT(jet.STAR)).AS_INTEGER(), score).
