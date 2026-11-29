@@ -4,14 +4,30 @@ import (
 	"context"
 	"fmt"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/domain"
 )
 
+var (
+	resourceClock   = table.TaskResourceClock.FromSchema("")
+	resourceIndex   = table.TaskResourceIndex.FromSchema("")
+	resourceChanges = table.TaskResourceChanges.FromSchema("")
+)
+
+func resourceChangeColumns() jet.ColumnList {
+	c := resourceChanges
+
+	return jet.ColumnList{c.EventID, c.TaskID, c.Revision, c.OccurredAt, c.TaskVersionID, c.TopicID, c.Title,
+		c.TaskType, c.Difficulty, c.EstimatedMinutes, c.LanguageID, c.LanguageVersion}
+}
+
 func (r *Postgres) ResourceWatermark(ctx context.Context) (int64, error) {
 	var revision int64
-	err := r.query.QueryRow(ctx, "SELECT revision FROM task_resource_clock WHERE singleton").Scan(&revision)
+	statement := resourceClock.SELECT(resourceClock.Revision).WHERE(resourceClock.Singleton)
+	err := queryRow(ctx, r.query, statement).Scan(&revision)
 	if err != nil {
 		return 0, fmt.Errorf("read resource watermark: %w", err)
 	}
@@ -20,38 +36,33 @@ func (r *Postgres) ResourceWatermark(ctx context.Context) (int64, error) {
 }
 
 func (r *Postgres) ResourceSnapshot(ctx context.Context, watermark int64, after uuid.UUID, limit int) ([]domain.ResourceChange, error) {
-	const query = `
-		WITH page AS (
-			SELECT task_id FROM task_resource_index
-			WHERE task_id > $1 AND first_revision <= $2
-			ORDER BY task_id LIMIT $3
-		)
-		SELECT c.event_id, c.task_id, c.revision, c.occurred_at, c.task_version_id,
-		       c.topic_id, c.title, c.task_type, c.difficulty, c.estimated_minutes,
-		       c.language_id, c.language_version
-		FROM page AS p
-		JOIN LATERAL (
-			SELECT * FROM task_resource_changes
-			WHERE task_id = p.task_id AND revision <= $2
-			ORDER BY revision DESC LIMIT 1
-		) AS c ON true
-		ORDER BY p.task_id`
+	i, c := resourceIndex, resourceChanges
+	bound := jet.Int64(watermark)
+	page := jet.CTE("page")
+	pageRows := i.SELECT(i.TaskID).
+		WHERE(i.TaskID.GT(jet.UUID(after)).AND(i.FirstRevision.LT_EQ(bound))).ORDER_BY(i.TaskID.ASC())
+	pageTaskID := i.TaskID.From(page)
+	cols := resourceChangeColumns()
+	current := jet.LATERAL(c.SELECT(cols).
+		WHERE(c.TaskID.EQ(pageTaskID).AND(c.Revision.LT_EQ(bound))).
+		ORDER_BY(c.Revision.DESC()).LIMIT(1)).AS("current_change")
+	statement := jet.SELECT(cols.From(current)).
+		FROM(page.INNER_JOIN(current, jet.Bool(true))).ORDER_BY(pageTaskID.ASC())
 
-	return r.readResourceChanges(ctx, query, after, watermark, limit)
+	return r.readResourceChanges(ctx, jet.WITH(page.AS(fetchLimit(pageRows, limit)))(statement))
 }
 
 func (r *Postgres) ResourceChanges(ctx context.Context, watermark, after int64, limit int) ([]domain.ResourceChange, error) {
-	const query = `
-		SELECT event_id, task_id, revision, occurred_at, task_version_id, topic_id, title,
-		       task_type, difficulty, estimated_minutes, language_id, language_version
-		FROM task_resource_changes WHERE revision > $1 AND revision <= $2
-		ORDER BY revision LIMIT $3`
+	c := resourceChanges
+	statement := c.SELECT(resourceChangeColumns()).
+		WHERE(c.Revision.GT(jet.Int64(after)).AND(c.Revision.LT_EQ(jet.Int64(watermark)))).
+		ORDER_BY(c.Revision.ASC())
 
-	return r.readResourceChanges(ctx, query, after, watermark, limit)
+	return r.readResourceChanges(ctx, fetchLimit(statement, limit))
 }
 
-func (r *Postgres) readResourceChanges(ctx context.Context, query string, args ...any) ([]domain.ResourceChange, error) {
-	rows, err := r.query.Query(ctx, query, args...)
+func (r *Postgres) readResourceChanges(ctx context.Context, statement jet.Statement) ([]domain.ResourceChange, error) {
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return nil, fmt.Errorf("read learning resources: %w", err)
 	}
@@ -109,37 +120,35 @@ func (r *Postgres) availableResourceVersions(ctx context.Context, keys []domain.
 	for i, key := range keys {
 		taskIDs[i], versionIDs[i] = key.TaskID, key.VersionID
 	}
-	query := `
-		SELECT t.id, t.current_version_id, c.language_id, c.language_version
-		FROM unnest($1::uuid[], $2::uuid[]) AS wanted(task_id, version_id)
-		JOIN tasks AS t ON t.id = wanted.task_id AND t.current_version_id = wanted.version_id
-		JOIN LATERAL (
-			SELECT task_version_id, language_id, language_version FROM task_resource_changes
-			WHERE task_id = t.id ORDER BY revision DESC LIMIT 1
-		) AS c ON c.task_version_id = t.current_version_id
-		WHERE t.status = 'published' AND t.deleted_at IS NULL`
-	args := []any{taskIDs, versionIDs}
+	wantedTask := jet.StringColumn("task_id")
+	wantedVersion := jet.StringColumn("version_id")
+	// PostgreSQL 17 читает два массива одинаковой длины поэлементно.
+	wanted := jet.SELECT(jet.Func("unnest", uuidArray(taskIDs)).AS(wantedTask.Name()),
+		jet.Func("unnest", uuidArray(versionIDs)).AS(wantedVersion.Name())).AsTable("wanted")
+	c := resourceChanges
+	current := jet.LATERAL(c.SELECT(c.TaskVersionID, c.LanguageID, c.LanguageVersion).
+		WHERE(c.TaskID.EQ(tasks.ID)).ORDER_BY(c.Revision.DESC()).LIMIT(1)).AS("current_change")
+	join := wanted.INNER_JOIN(tasks, tasks.ID.EQ(wantedTask.From(wanted)).
+		AND(tasks.CurrentVersionID.EQ(wantedVersion.From(wanted)))).
+		INNER_JOIN(current, c.TaskVersionID.From(current).EQ(tasks.CurrentVersionID))
+	condition := taskIsPublished()
 	if learner != uuid.Nil {
 		// Новая версия не делает уже знакомую задачу независимой проверкой.
-		// Порядок попыток совпадает с индексами, чтобы не читать историю целиком.
-		query += `
-		  AND t.created_by <> $3
-		  AND (
-		      SELECT 1 FROM task_versions AS v
-		      WHERE v.task_id = t.id AND v.created_by = $3
-		      LIMIT 1
-		  ) IS NULL
-		  AND (
-		      SELECT 1 FROM submissions AS s WHERE s.user_id = $3 AND s.task_id = t.id
-		      ORDER BY s.created_at DESC, s.id DESC LIMIT 1
-		  ) IS NULL
-		  AND (
-		      SELECT 1 FROM code_submissions AS s WHERE s.user_id = $3 AND s.task_id = t.id
-		      ORDER BY s.created_at DESC, s.id DESC LIMIT 1
-		  ) IS NULL`
-		args = append(args, learner)
+		learnerID := jet.UUID(learner)
+		authored := taskVersions.SELECT(jet.Int32(1)).
+			WHERE(taskVersions.TaskID.EQ(tasks.ID).AND(taskVersions.CreatedBy.EQ(learnerID))).LIMIT(1)
+		choice := submissions.SELECT(jet.Int32(1)).
+			WHERE(submissions.UserID.EQ(learnerID).AND(submissions.TaskID.EQ(tasks.ID))).
+			ORDER_BY(submissions.CreatedAt.DESC(), submissions.ID.DESC()).LIMIT(1)
+		cs := codeSubmissions
+		code := cs.SELECT(jet.Int32(1)).WHERE(cs.UserID.EQ(learnerID).AND(cs.TaskID.EQ(tasks.ID))).
+			ORDER_BY(cs.CreatedAt.DESC(), cs.ID.DESC()).LIMIT(1)
+		condition = condition.AND(tasks.CreatedBy.NOT_EQ(learnerID)).
+			AND(authored.IS_NULL()).AND(choice.IS_NULL()).AND(code.IS_NULL())
 	}
-	rows, err := r.query.Query(ctx, query, args...)
+	statement := jet.SELECT(tasks.ID, tasks.CurrentVersionID, c.LanguageID.From(current), c.LanguageVersion.From(current)).
+		FROM(join).WHERE(condition)
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return nil, fmt.Errorf("check resource versions: %w", err)
 	}

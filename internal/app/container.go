@@ -139,7 +139,7 @@ func Build(app *parker.App) error {
 
 	// Второй диспетчер — business-события задач (task.published) через стандартную
 	// parker-таблицу outbox в топик активности ленты.
-	activityDispatcher := parker.NewOutboxDispatcher(parker.NewPgOutbox(pool), producer, cfg.OutboxPollInterval, app.Logger())
+	activityDispatcher := parker.NewOutboxDispatcher(postgresadapter.NewActivityOutbox(pool), producer, cfg.OutboxPollInterval, app.Logger())
 	app.AddHealthCheck("kafka-activity", parker.HealthCheckFunc(producer.Ping))
 
 	app.AddRunnable("kafka-outbox", dispatcher.Run)

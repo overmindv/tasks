@@ -4,7 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/google/uuid"
+	jet "github.com/go-jet/jet/v2/postgres"
+	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/tasks/internal/domain"
 )
 
@@ -19,78 +20,96 @@ func (r *Postgres) ExpireLearningData(ctx context.Context, rawBefore, historyBef
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// Общая граница с INSERT outcome: retired проверяется после получения clock lock.
-	if _, err = tx.Exec(ctx, `SELECT position FROM outcome_journal_clock WHERE singleton FOR UPDATE`); err != nil {
+	c := journalClock
+	if _, err = execStmt(ctx, tx, c.SELECT(c.Position).WHERE(c.Singleton).FOR(jet.UPDATE())); err != nil {
 		return err
 	}
-	changed := false
+	var rawChanged, historyChanged bool
 	if !rawBefore.IsZero() {
-		var ids []uuid.UUID
-		err = tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id),'{}'::uuid[]) FROM(SELECT id FROM code_submissions
-  WHERE COALESCE(completed_at,created_at)<$1 AND (source_code IS NOT NULL OR compilation_result IS NOT NULL OR execution_result IS NOT NULL OR test_results<>'[]'::jsonb OR error_message IS NOT NULL)
-  ORDER BY COALESCE(completed_at,created_at),id LIMIT $2 FOR UPDATE SKIP LOCKED)p`, rawBefore, batch).Scan(&ids)
+		rawChanged, err = expireRawLearningData(ctx, tx, rawBefore, batch)
 		if err != nil {
 			return err
-		}
-		if len(ids) > 0 {
-			changed = true
-			if _, err = tx.Exec(ctx, `DELETE FROM code_submission_outbox WHERE aggregate_id=ANY($1::uuid[])`, ids); err != nil {
-				return err
-			}
-			_, err = tx.Exec(ctx, `UPDATE code_submissions SET source_code=NULL,compilation_result=NULL,execution_result=NULL,test_results='[]',error_message=NULL,
-    verdict=CASE WHEN status='queued' THEN 'cancelled' ELSE verdict END,status='completed',completed_at=COALESCE(completed_at,clock_timestamp()) WHERE id=ANY($1::uuid[])`, ids)
-			if err != nil {
-				return err
-			}
 		}
 	}
 	if !historyBefore.IsZero() {
-		var journalIDs, codeIDs, choiceIDs []uuid.UUID
-		err = tx.QueryRow(ctx, `SELECT COALESCE(array_agg(event_id),'{}'::uuid[]) FROM(SELECT event_id FROM outcome_journal WHERE original_graded_at<$1 ORDER BY position LIMIT $2 FOR UPDATE SKIP LOCKED)p`, historyBefore, batch).Scan(&journalIDs)
+		historyChanged, err = expireLearningHistory(ctx, tx, historyBefore, batch)
 		if err != nil {
-			return err
-		}
-		err = tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id),'{}'::uuid[]) FROM(SELECT id FROM code_submissions WHERE run_mode<>'editorial' AND COALESCE(completed_at,created_at)<$1 ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)p`, historyBefore, batch).Scan(&codeIDs)
-		if err != nil {
-			return err
-		}
-		err = tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id),'{}'::uuid[]) FROM(SELECT id FROM submissions WHERE created_at<$1 ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)p`, historyBefore, batch).Scan(&choiceIDs)
-		if err != nil {
-			return err
-		}
-		if len(journalIDs)+len(codeIDs)+len(choiceIDs) > 0 {
-			changed = true
-		}
-		all := append(append([]uuid.UUID{}, codeIDs...), choiceIDs...)
-		if _, err = tx.Exec(ctx, `INSERT INTO outcome_retired_aggregates(aggregate_id) SELECT unnest($1::uuid[]) ON CONFLICT DO NOTHING`, all); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO outcome_retired_aggregates(aggregate_id) SELECT DISTINCT aggregate_id FROM outcome_journal WHERE event_id=ANY($1::uuid[]) ON CONFLICT DO NOTHING`, journalIDs); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM learning_outcome_outbox WHERE id=ANY($1::uuid[])`, journalIDs); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM outcome_journal WHERE event_id=ANY($1::uuid[])`, journalIDs); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM code_submission_outbox WHERE aggregate_id=ANY($1::uuid[])`, codeIDs); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM code_submissions WHERE id=ANY($1::uuid[])`, codeIDs); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM submission_answers WHERE submission_id=ANY($1::uuid[])`, choiceIDs); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM submissions WHERE id=ANY($1::uuid[])`, choiceIDs); err != nil {
 			return err
 		}
 	}
-	if changed {
-		if _, err = tx.Exec(ctx, `UPDATE outcome_journal_clock SET privacy_epoch=privacy_epoch+1 WHERE singleton`); err != nil {
+	if rawChanged || historyChanged {
+		if _, err = execStmt(ctx, tx, incrementPrivacyEpoch()); err != nil {
 			return err
 		}
 	}
 
 	return tx.Commit(ctx)
+}
+
+func expireRawLearningData(ctx context.Context, tx pgx.Tx, before time.Time, batch int) (bool, error) {
+	cs := codeSubmissions
+	finished := jet.TimestampzExp(jet.COALESCE(cs.CompletedAt, cs.CreatedAt))
+	hasRaw := cs.SourceCode.IS_NOT_NULL().OR(cs.CompilationResult.IS_NOT_NULL()).
+		OR(cs.ExecutionResult.IS_NOT_NULL()).OR(cs.TestResults.NOT_EQ(jsonbParam("[]"))).OR(cs.ErrorMessage.IS_NOT_NULL())
+	page := cs.SELECT(cs.ID).WHERE(finished.LT(jet.TimestampzT(before)).AND(hasRaw)).
+		ORDER_BY(finished.ASC(), cs.ID.ASC()).LIMIT(int64(batch)).FOR(jet.UPDATE().SKIP_LOCKED())
+	ids, err := collectUUIDs(ctx, tx, page)
+	if err != nil || len(ids) == 0 {
+		return false, err
+	}
+	if _, err = execStmt(ctx, tx, deleteExecutionOutbox(ids)); err != nil {
+		return false, err
+	}
+	statement := cs.UPDATE(cs.SourceCode, cs.CompilationResult, cs.ExecutionResult, cs.TestResults,
+		cs.ErrorMessage, cs.Verdict, cs.Status, cs.CompletedAt).
+		SET(jet.NULL, jet.NULL, jet.NULL, jsonbParam("[]"), jet.NULL, verdictAfterRawExpiry(),
+			completed, jet.COALESCE(cs.CompletedAt, clockTimestamp())).
+		WHERE(cs.ID.EQ(jet.ANY(uuidArray(ids))))
+	_, err = execStmt(ctx, tx, statement)
+
+	return true, err
+}
+
+func expireLearningHistory(ctx context.Context, tx pgx.Tx, before time.Time, batch int) (bool, error) {
+	j, cs, s := outcomeJournal, codeSubmissions, submissions
+	cutoff := jet.TimestampzT(before)
+	lock := jet.UPDATE().SKIP_LOCKED()
+	journal := j.SELECT(j.EventID).WHERE(j.OriginalGradedAt.LT(cutoff)).
+		ORDER_BY(j.Position.ASC()).LIMIT(int64(batch)).FOR(lock)
+	journalIDs, err := collectUUIDs(ctx, tx, journal)
+	if err != nil {
+		return false, err
+	}
+	finished := jet.TimestampzExp(jet.COALESCE(cs.CompletedAt, cs.CreatedAt))
+	code := cs.SELECT(cs.ID).WHERE(cs.RunMode.NOT_EQ(editorial).AND(finished.LT(cutoff))).
+		ORDER_BY(cs.ID.ASC()).LIMIT(int64(batch)).FOR(lock)
+	codeIDs, err := collectUUIDs(ctx, tx, code)
+	if err != nil {
+		return false, err
+	}
+	choice := s.SELECT(s.ID).WHERE(s.CreatedAt.LT(cutoff)).ORDER_BY(s.ID.ASC()).LIMIT(int64(batch)).FOR(lock)
+	choiceIDs, err := collectUUIDs(ctx, tx, choice)
+	if err != nil {
+		return false, err
+	}
+	events := jet.ANY(uuidArray(journalIDs))
+	choices := jet.ANY(uuidArray(choiceIDs))
+	o := outcomeOutbox
+	retireJournal := retiredAggregates.INSERT(retiredAggregates.AggregateID).
+		QUERY(j.SELECT(j.AggregateID).DISTINCT().WHERE(j.EventID.EQ(events))).ON_CONFLICT().DO_NOTHING()
+	for _, statement := range []jet.Statement{
+		retireAggregates(codeIDs, choiceIDs), retireJournal,
+		o.DELETE().WHERE(o.ID.EQ(events)),
+		j.DELETE().WHERE(j.EventID.EQ(events)),
+		deleteExecutionOutbox(codeIDs),
+		cs.DELETE().WHERE(cs.ID.EQ(jet.ANY(uuidArray(codeIDs)))),
+		submissionAnswers.DELETE().WHERE(submissionAnswers.SubmissionID.EQ(choices)),
+		s.DELETE().WHERE(s.ID.EQ(choices)),
+	} {
+		if _, err = execStmt(ctx, tx, statement); err != nil {
+			return false, err
+		}
+	}
+
+	return len(journalIDs)+len(codeIDs)+len(choiceIDs) > 0, nil
 }

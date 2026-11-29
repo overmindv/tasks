@@ -49,8 +49,7 @@ func (r *Postgres) InsertSubmission(ctx context.Context, submission domain.Submi
 		submission.RequestHash,
 		string(submission.Verdict),
 	)
-	query, args := statementSQL(statement)
-	if _, err := r.query.Exec(ctx, query, args...); err != nil {
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		return fmt.Errorf("execute insert submission: %w", err)
 	}
 
@@ -68,8 +67,7 @@ func (r *Postgres) InsertSubmissionAnswers(ctx context.Context, submissionID, ve
 	for _, optionID := range optionIDs {
 		statement = statement.VALUES(uuid.New().String(), submissionID.String(), versionID.String(), optionID.String())
 	}
-	query, args := statementSQL(statement)
-	if _, err := r.query.Exec(ctx, query, args...); err != nil {
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		return fmt.Errorf("execute insert submission answers: %w", err)
 	}
 
@@ -111,9 +109,9 @@ func (r *Postgres) ListSubmissions(ctx context.Context, filter domain.Submission
 
 // querySubmissionBases читает результаты вместе с номерами отправленной и текущей версий.
 func (r *Postgres) querySubmissionBases(ctx context.Context, condition jet.BoolExpression, limit, offset int) ([]domain.Submission, error) {
-	submittedVersion := newTaskVersionsTable("submitted_version")
-	currentVersion := newTaskVersionsTable("current_version")
-	submissionTask := newTasksTable("submission_task")
+	submittedVersion := taskVersions.AS("submitted_version")
+	currentVersion := taskVersions.AS("current_version")
+	submissionTask := tasks.AS("submission_task")
 	join := submissions.Table.
 		INNER_JOIN(submittedVersion.Table, submissions.TaskVersionID.EQ(submittedVersion.ID)).
 		INNER_JOIN(submissionTask.Table, submissions.TaskID.EQ(submissionTask.ID)).
@@ -135,8 +133,7 @@ func (r *Postgres) querySubmissionBases(ctx context.Context, condition jet.BoolE
 	).FROM(join).WHERE(condition).
 		ORDER_BY(submissions.CreatedAt.DESC(), submissions.ID.DESC()).
 		LIMIT(int64(limit)).OFFSET(int64(offset))
-	query, args := statementSQL(statement)
-	rows, err := r.query.Query(ctx, query, args...)
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return nil, fmt.Errorf("execute submission base query: %w", err)
 	}
@@ -189,8 +186,7 @@ func (r *Postgres) listSelectedOptions(ctx context.Context, submissionIDs []uuid
 		FROM(submissionAnswers.Table).
 		WHERE(submissionAnswers.SubmissionID.IN(uuidExpressions(submissionIDs)...)).
 		ORDER_BY(submissionAnswers.CreatedAt.ASC(), submissionAnswers.ID.ASC())
-	query, args := statementSQL(statement)
-	rows, err := r.query.Query(ctx, query, args...)
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return nil, fmt.Errorf("execute selected options query: %w", err)
 	}

@@ -28,7 +28,7 @@ go test ./<package>/...                           # тесты одного па
 make ctest COMPONENT_TEST_DSN='postgres://postgres:postgres@localhost:5432/tasks?sslmode=disable'
 ```
 
-`make jet-generate` перегенерирует типизированные Jet-модели в `internal/adapter/postgres/generated` из live-schema БД (нужен поднятый PostgreSQL). `.env` и БД-соединения — в `.gitingore`, в репозиторий не коммитятся.
+`make jet-db` готовит выделенную PostgreSQL 17. `make jet-generate` и `make jet-check` читают `JET_DATABASE_DSN` из окружения. Порядок запуска и допустимые PostgreSQL-выражения описаны в [README](README.md#генерация-jet-ovm-344).
 
 Проверка: `GET /health` (liveness), `GET /ready` (гот. PostgreSQL).
 
@@ -41,7 +41,7 @@ make ctest COMPONENT_TEST_DSN='postgres://postgres:postgres@localhost:5432/tasks
 - `internal/checker` — детерминированное сравнение ответов (`Choice`: множества UUID), без состояния.
 - `internal/usecase` — оркестрация сценариев и транзакции. `TaskService` (CRUD, status, версии), `SubmissionService` (проверка прав, идемпотентность, запись результата одной транзакцией). Boundary транзакций — здесь (`Repository.WithinTransaction`).
 - `internal/repository` — persistence-интерфейс (`Repository`), независимый от реализации.
-- `internal/adapter/postgres` — pgx + типизированные **Jet expressions**; `schema.go` — структуры таблиц. Transport/adapter не вырабатывают доменные решения.
+- `internal/adapter/postgres` — pgx + типизированные **Jet expressions**; Таблицы и представления находятся в `generated/`. Transport/adapter не вырабатывают доменные решения.
 - `internal/transport/httpapi` — DTO, внутренний HTTP-роутинг (std `net/http`, Go 1.22 method-паттерны), проверки доверенного контекста (`requireUser`/`requireAdmin` в `http.go`). Liveness/readiness/metrics/middleware предоставляет parker. Transport DTO ≠ доменные модели.
 - `internal/apperror` — публичные/внутренние ошибки; внутр. детали мапятся в transport, SQL-детали не утекают.
 - `internal/config` — загрузка/валидация env на старте.

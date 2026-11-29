@@ -16,8 +16,7 @@ import (
 func (r *Postgres) InsertTask(ctx context.Context, task domain.Task) error {
 	statement := tasks.INSERT(tasks.ID, tasks.Status, tasks.CreatedBy, tasks.UpdatedBy).
 		VALUES(task.ID.String(), string(task.Status), task.CreatedBy.String(), task.UpdatedBy.String())
-	query, args := statementSQL(statement)
-	if _, err := r.query.Exec(ctx, query, args...); err != nil {
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		return fmt.Errorf("execute insert task: %w", err)
 	}
 
@@ -53,8 +52,7 @@ func (r *Postgres) InsertTaskVersion(ctx context.Context, version domain.TaskVer
 		version.EstimatedMinutes,
 		version.CreatedBy.String(),
 	)
-	query, args := statementSQL(statement)
-	if _, err := r.query.Exec(ctx, query, args...); err != nil {
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		return fmt.Errorf("execute insert task version: %w", err)
 	}
 
@@ -79,8 +77,7 @@ func (r *Postgres) InsertTaskOptions(ctx context.Context, options []domain.TaskO
 			option.Position,
 		)
 	}
-	query, args := statementSQL(statement)
-	if _, err := r.query.Exec(ctx, query, args...); err != nil {
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		return fmt.Errorf("execute insert task options: %w", err)
 	}
 
@@ -102,8 +99,7 @@ func (r *Postgres) GetTask(ctx context.Context, id uuid.UUID, lock bool) (domain
 	if lock {
 		statement = statement.FOR(jet.UPDATE())
 	}
-	query, args := statementSQL(statement)
-	task, err := scanTask(r.query.QueryRow(ctx, query, args...))
+	task, err := scanTask(queryRow(ctx, r.query, statement))
 	if err != nil {
 		return domain.Task{}, notFound(err, apperror.TaskNotFound, "тест не найден")
 	}
@@ -143,8 +139,7 @@ func (r *Postgres) GetTaskVersion(ctx context.Context, taskID, versionID uuid.UU
 		taskVersions.ID.EQ(jet.UUID(versionID)).
 			AND(taskVersions.TaskID.EQ(jet.UUID(taskID))),
 	)
-	query, args := statementSQL(statement)
-	version, err := scanTaskVersion(r.query.QueryRow(ctx, query, args...))
+	version, err := scanTaskVersion(queryRow(ctx, r.query, statement))
 	if err != nil {
 		return domain.TaskVersion{}, notFound(err, apperror.TaskVersionNotFound, "версия теста не найдена")
 	}
@@ -225,8 +220,7 @@ func (r *Postgres) ListTaskDetails(ctx context.Context, filter domain.TaskFilter
 	).FROM(join).WHERE(condition).
 		ORDER_BY(tasks.CreatedAt.DESC(), tasks.ID.DESC()).
 		LIMIT(int64(filter.Limit)).OFFSET(int64(filter.Offset))
-	query, args := statementSQL(statement)
-	rows, err := r.query.Query(ctx, query, args...)
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return nil, fmt.Errorf("query task list: %w", err)
 	}
@@ -266,8 +260,7 @@ func (r *Postgres) SetCurrentTaskVersion(ctx context.Context, taskID, versionID,
 	statement := tasks.UPDATE(tasks.CurrentVersionID, tasks.UpdatedBy, tasks.UpdatedAt).
 		SET(versionID.String(), actorID.String(), jet.NOW()).
 		WHERE(tasks.ID.EQ(jet.UUID(taskID)).AND(tasks.DeletedAt.IS_NULL()))
-	query, args := statementSQL(statement)
-	tag, err := r.query.Exec(ctx, query, args...)
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("execute set current version: %w", err)
 	}
@@ -283,8 +276,7 @@ func (r *Postgres) SetTaskStatus(ctx context.Context, taskID uuid.UUID, status d
 	statement := tasks.UPDATE(tasks.Status, tasks.UpdatedBy, tasks.UpdatedAt).
 		SET(string(status), actorID.String(), jet.NOW()).
 		WHERE(tasks.ID.EQ(jet.UUID(taskID)).AND(tasks.DeletedAt.IS_NULL()))
-	query, args := statementSQL(statement)
-	tag, err := r.query.Exec(ctx, query, args...)
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("execute set task status: %w", err)
 	}
@@ -298,9 +290,10 @@ func (r *Postgres) SetTaskStatus(ctx context.Context, taskID uuid.UUID, status d
 // InsertTaskActivityOutbox сохраняет business-событие публикации задачи
 // в стандартную parker-таблицу outbox (в той же транзакции, что и статус).
 func (r *Postgres) InsertTaskActivityOutbox(ctx context.Context, message domain.TaskActivityOutboxMessage) error {
-	if _, err := r.query.Exec(ctx, `
-		INSERT INTO outbox (id, topic, message_key, message_value)
-		VALUES ($1, $2, $3, $4)`, message.ID, message.Topic, message.Key, message.Value); err != nil {
+	outbox := activityOutbox
+	statement := outbox.INSERT(outbox.ID, outbox.Topic, outbox.MessageKey, outbox.MessageValue).
+		VALUES(param(message.ID), message.Topic, message.Key, param(message.Value))
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		return fmt.Errorf("insert task activity outbox: %w", err)
 	}
 
@@ -312,8 +305,7 @@ func (r *Postgres) SoftDeleteTask(ctx context.Context, taskID, actorID uuid.UUID
 	statement := tasks.UPDATE(tasks.DeletedAt, tasks.UpdatedAt, tasks.UpdatedBy).
 		SET(jet.NOW(), jet.NOW(), actorID.String()).
 		WHERE(tasks.ID.EQ(jet.UUID(taskID)).AND(tasks.DeletedAt.IS_NULL()))
-	query, args := statementSQL(statement)
-	tag, err := r.query.Exec(ctx, query, args...)
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("execute soft delete task: %w", err)
 	}
@@ -341,8 +333,7 @@ func (r *Postgres) listOptions(ctx context.Context, versionIDs []uuid.UUID) (map
 	).FROM(taskOptions.Table).
 		WHERE(taskOptions.TaskVersionID.IN(uuidExpressions(versionIDs)...)).
 		ORDER_BY(taskOptions.TaskVersionID.ASC(), taskOptions.Position.ASC())
-	query, args := statementSQL(statement)
-	rows, err := r.query.Query(ctx, query, args...)
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return nil, fmt.Errorf("query task options: %w", err)
 	}

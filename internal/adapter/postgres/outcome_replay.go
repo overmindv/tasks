@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/tasks/internal/domain"
 )
@@ -19,7 +20,9 @@ func (r *Postgres) outcomeSnapshot(ctx context.Context, watermark, epoch int64) 
 	if err != nil {
 		return nil, manifest, err
 	}
-	err = tx.QueryRow(ctx, `SELECT position,privacy_epoch,legacy_missing,complete_since FROM outcome_journal_clock WHERE singleton`).Scan(&manifest.Watermark, &manifest.PrivacyEpoch, &manifest.LegacyMissing, &manifest.CompleteSince)
+	c := journalClock
+	statement := c.SELECT(c.Position, c.PrivacyEpoch, c.LegacyMissing, c.CompleteSince).WHERE(c.Singleton)
+	err = queryRow(ctx, tx, statement).Scan(&manifest.Watermark, &manifest.PrivacyEpoch, &manifest.LegacyMissing, &manifest.CompleteSince)
 	if err != nil {
 		_ = tx.Rollback(ctx)
 
@@ -43,7 +46,10 @@ func (r *Postgres) OutcomeManifest(ctx context.Context, watermark, epoch int64) 
 		return result, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, `SELECT payload FROM outcome_journal j WHERE position<=$1 AND NOT EXISTS(SELECT 1 FROM task_privacy_tombstones WHERE user_id=j.learner_id) ORDER BY position`, result.Watermark)
+	j := outcomeJournal
+	statement := j.SELECT(j.Payload).WHERE(j.Position.LT_EQ(jet.Int64(result.Watermark)).
+		AND(jet.NOT(tombstoneExists(j.LearnerID)))).ORDER_BY(j.Position.ASC())
+	rows, err := queryRows(ctx, tx, statement)
 	if err != nil {
 		return result, err
 	}
@@ -87,7 +93,11 @@ func (r *Postgres) OutcomeReplay(ctx context.Context, watermark, epoch, after in
 	defer func() { _ = tx.Rollback(ctx) }()
 	manifest.Watermark = watermark
 	result.Watermark, result.PrivacyEpoch, result.Through = watermark, manifest.PrivacyEpoch, watermark
-	rows, err := tx.Query(ctx, `SELECT position,payload FROM outcome_journal j WHERE position>$1 AND position<=$2 AND NOT EXISTS(SELECT 1 FROM task_privacy_tombstones WHERE user_id=j.learner_id) ORDER BY position LIMIT $3`, after, manifest.Watermark, limit+1)
+	j := outcomeJournal
+	statement := j.SELECT(j.Position, j.Payload).WHERE(j.Position.GT(jet.Int64(after)).
+		AND(j.Position.LT_EQ(jet.Int64(manifest.Watermark))).AND(jet.NOT(tombstoneExists(j.LearnerID)))).
+		ORDER_BY(j.Position.ASC()).LIMIT(int64(limit + 1))
+	rows, err := queryRows(ctx, tx, statement)
 	if err != nil {
 		return result, err
 	}
@@ -125,4 +135,10 @@ func (r *Postgres) OutcomeReplay(ctx context.Context, watermark, epoch, after in
 	}
 
 	return result, tx.Commit(ctx)
+}
+
+func tombstoneExists(user jet.StringExpression) jet.BoolExpression {
+	t := privacyTombstones
+
+	return jet.EXISTS(t.SELECT(jet.Int32(1)).WHERE(t.UserID.EQ(user)))
 }

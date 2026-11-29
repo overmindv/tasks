@@ -5,17 +5,30 @@ import (
 	"fmt"
 	"strings"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/apperror"
 	"github.com/overmindv/tasks/internal/domain"
 )
 
+var (
+	problemLists       = table.ProblemLists.FromSchema("")
+	problemListMembers = table.ProblemListMembers.FromSchema("")
+)
+
+func taskIsPublished() jet.BoolExpression {
+	return tasks.Status.EQ(jet.String("published")).AND(tasks.DeletedAt.IS_NULL())
+}
+
 // GetOrCreateProblemList находит или создаёт список по source_url (идемпотентно).
 // Вызывается внутри транзакции импорта кандидатов, поэтому доступен через tx-wrapper.
 func (r *Postgres) GetOrCreateProblemList(ctx context.Context, input domain.ProblemListImport) (uuid.UUID, error) {
+	p := problemLists
+	lookup := p.SELECT(p.ID).WHERE(p.SourceURL.EQ(jet.String(input.SourceURL)))
 	var id uuid.UUID
-	err := r.query.QueryRow(ctx, `SELECT id FROM problem_lists WHERE source_url=$1`, input.SourceURL).Scan(&id)
+	err := queryRow(ctx, r.query, lookup).Scan(&id)
 	if err == nil {
 		return r.syncProblemListTruncated(ctx, id, input.Truncated)
 	}
@@ -24,10 +37,11 @@ func (r *Postgres) GetOrCreateProblemList(ctx context.Context, input domain.Prob
 	}
 
 	id = uuid.New()
-	if _, err := r.query.Exec(ctx, `INSERT INTO problem_lists (id, name, source_id, source_url, truncated) VALUES ($1,$2,$3,$4,$5)`,
-		id, input.Name, input.SourceID, input.SourceURL, input.Truncated); err != nil {
+	statement := p.INSERT(p.ID, p.Name, p.SourceID, p.SourceURL, p.Truncated).
+		VALUES(param(id), input.Name, input.SourceID, input.SourceURL, input.Truncated)
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		// Конкурентный сбор того же списка может выиграть уникальный ключ — перечитаем.
-		if err := r.query.QueryRow(ctx, `SELECT id FROM problem_lists WHERE source_url=$1`, input.SourceURL).Scan(&id); err != nil {
+		if err := queryRow(ctx, r.query, lookup).Scan(&id); err != nil {
 			return uuid.Nil, fmt.Errorf("re-read problem list after conflict: %w", err)
 		}
 
@@ -40,7 +54,11 @@ func (r *Postgres) GetOrCreateProblemList(ctx context.Context, input domain.Prob
 // syncProblemListTruncated поддерживает актуальный признак полноты списка:
 // повторный полный сбор снимает отметку о частичном.
 func (r *Postgres) syncProblemListTruncated(ctx context.Context, id uuid.UUID, truncated bool) (uuid.UUID, error) {
-	if _, err := r.query.Exec(ctx, `UPDATE problem_lists SET truncated=$2, updated_at=now() WHERE id=$1 AND truncated<>$2`, id, truncated); err != nil {
+	p := problemLists
+	value := jet.Bool(truncated)
+	statement := p.UPDATE(p.Truncated, p.UpdatedAt).SET(value, jet.NOW()).
+		WHERE(p.ID.EQ(jet.UUID(id)).AND(p.Truncated.NOT_EQ(value)))
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		return uuid.Nil, fmt.Errorf("update problem list truncation: %w", err)
 	}
 
@@ -50,9 +68,13 @@ func (r *Postgres) syncProblemListTruncated(ctx context.Context, id uuid.UUID, t
 // InsertProblemListMember добавляет задачу в список на позицию сбора.
 // nil position означает «в конец»: так обрабатываются кандидаты без порядка.
 func (r *Postgres) InsertProblemListMember(ctx context.Context, problemListID, taskID uuid.UUID, position *int) error {
-	if _, err := r.query.Exec(ctx, `INSERT INTO problem_list_members (problem_list_id, task_id, position)
-VALUES ($1, $2, COALESCE($3::integer, (SELECT MAX(position)+1 FROM problem_list_members WHERE problem_list_id=$1), 0))
-ON CONFLICT (problem_list_id, task_id) DO NOTHING`, problemListID, taskID, position); err != nil {
+	m := problemListMembers
+	listID := jet.UUID(problemListID)
+	next := m.SELECT(jet.MAXi(m.Position).ADD(jet.Int(1))).WHERE(m.ProblemListID.EQ(listID))
+	statement := m.INSERT(m.ProblemListID, m.TaskID, m.Position).
+		VALUES(listID, jet.UUID(taskID), jet.COALESCE(jet.CAST(param(position)).AS_INTEGER(), jet.WRAP(next), jet.Int(0))).
+		ON_CONFLICT(m.ProblemListID, m.TaskID).DO_NOTHING()
+	if _, err := execStmt(ctx, r.query, statement); err != nil {
 		return fmt.Errorf("insert problem list member: %w", err)
 	}
 
@@ -61,18 +83,16 @@ ON CONFLICT (problem_list_id, task_id) DO NOTHING`, problemListID, taskID, posit
 
 // ListProblemLists возвращает списки задач с числом опубликованных членов.
 func (r *Postgres) ListProblemLists(ctx context.Context, limit, offset int, admin bool) ([]domain.ProblemListSummary, error) {
-	memberCount := `COALESCE(count(pm.task_id), 0)`
+	p, m := problemLists, problemListMembers
+	var visibleMember jet.Expression = m.TaskID
 	if !admin {
-		memberCount = `COALESCE(count(pm.task_id) FILTER (WHERE t.status = 'published' AND t.deleted_at IS NULL), 0)`
+		visibleMember = jet.CASE().WHEN(taskIsPublished()).THEN(m.TaskID)
 	}
-	rows, err := r.query.Query(ctx, `SELECT pl.id, pl.name, pl.source_id, pl.source_url, pl.truncated, pl.created_at, pl.updated_at,
-`+memberCount+` AS member_count
-FROM problem_lists pl
-LEFT JOIN problem_list_members pm ON pm.problem_list_id = pl.id
-LEFT JOIN tasks t ON t.id = pm.task_id
-GROUP BY pl.id
-ORDER BY pl.created_at DESC, pl.id DESC
-LIMIT $1 OFFSET $2`, limit, offset)
+	join := p.LEFT_JOIN(m, m.ProblemListID.EQ(p.ID)).LEFT_JOIN(tasks, tasks.ID.EQ(m.TaskID))
+	statement := jet.SELECT(p.ID, p.Name, p.SourceID, p.SourceURL, p.Truncated, p.CreatedAt, p.UpdatedAt,
+		jet.COUNT(visibleMember)).FROM(join).GROUP_BY(p.ID).
+		ORDER_BY(p.CreatedAt.DESC(), p.ID.DESC()).OFFSET(int64(offset))
+	rows, err := queryRows(ctx, r.query, fetchLimit(statement, limit))
 	if err != nil {
 		return nil, fmt.Errorf("query problem lists: %w", err)
 	}
@@ -97,32 +117,36 @@ LIMIT $1 OFFSET $2`, limit, offset)
 // Не-администратор видит только опубликованные задачи: черновики и архив
 // не должны попадать в публичную выдачу.
 func (r *Postgres) GetProblemListDetail(ctx context.Context, id uuid.UUID, admin bool) (domain.ProblemListDetail, error) {
+	p, m := problemLists, problemListMembers
+	listID := jet.UUID(id)
+	lookup := p.SELECT(p.ID, p.Name, p.SourceID, p.SourceURL, p.Truncated, p.CreatedAt, p.UpdatedAt).
+		WHERE(p.ID.EQ(listID))
 	var detail domain.ProblemListDetail
-	err := r.query.QueryRow(ctx, `SELECT id, name, source_id, source_url, truncated, created_at, updated_at FROM problem_lists WHERE id=$1`, id).
+	err := queryRow(ctx, r.query, lookup).
 		Scan(&detail.ID, &detail.Name, &detail.SourceID, &detail.SourceURL, &detail.Truncated, &detail.CreatedAt, &detail.UpdatedAt)
 	if err != nil {
 		return domain.ProblemListDetail{}, notFound(err, apperror.ProblemListNotFound, "список задач не найден")
 	}
-	memberFilter := ""
+	memberFilter := m.ProblemListID.EQ(listID)
 	if !admin {
-		memberFilter = ` AND t.status = 'published' AND t.deleted_at IS NULL`
+		memberFilter = memberFilter.AND(taskIsPublished())
 	}
-	if countErr := r.query.QueryRow(ctx, `SELECT count(*) FROM problem_list_members m
-JOIN tasks t ON t.id = m.task_id
-WHERE m.problem_list_id = $1`+memberFilter, id).Scan(&detail.MemberCount); countErr != nil {
+	members := m.INNER_JOIN(tasks, tasks.ID.EQ(m.TaskID))
+	count := jet.SELECT(jet.COUNT(jet.STAR)).FROM(members).WHERE(memberFilter)
+	if countErr := queryRow(ctx, r.query, count).Scan(&detail.MemberCount); countErr != nil {
 		return domain.ProblemListDetail{}, fmt.Errorf("count problem list members: %w", countErr)
 	}
-	if countErr := r.query.QueryRow(ctx, `SELECT count(*) FROM task_candidates WHERE problem_list_id=$1 AND status='pending'`, id).Scan(&detail.PendingCandidates); countErr != nil {
+	c := candidatesTable
+	pending := c.SELECT(jet.COUNT(jet.STAR)).WHERE(c.ProblemListID.EQ(listID).AND(c.Status.EQ(pendingCandidate)))
+	if countErr := queryRow(ctx, r.query, pending).Scan(&detail.PendingCandidates); countErr != nil {
 		return domain.ProblemListDetail{}, fmt.Errorf("count pending list candidates: %w", countErr)
 	}
 
 	detail.Members = make([]domain.ProblemListMember, 0, detail.MemberCount)
-	rows, err := r.query.Query(ctx, `SELECT m.task_id, v.title, v.difficulty, t.status
-FROM problem_list_members m
-JOIN tasks t ON t.id = m.task_id
-JOIN task_versions v ON v.id = t.current_version_id
-WHERE m.problem_list_id = $1`+memberFilter+`
-ORDER BY m.position, m.task_id`, id)
+	statement := jet.SELECT(m.TaskID, taskVersions.Title, taskVersions.Difficulty, tasks.Status).
+		FROM(members.INNER_JOIN(taskVersions, taskVersions.ID.EQ(tasks.CurrentVersionID))).
+		WHERE(memberFilter).ORDER_BY(m.Position.ASC(), m.TaskID.ASC())
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return domain.ProblemListDetail{}, fmt.Errorf("query problem list members: %w", err)
 	}

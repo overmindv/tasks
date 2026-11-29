@@ -6,19 +6,33 @@ import (
 	"errors"
 	"fmt"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/apperror"
 	"github.com/overmindv/tasks/internal/domain"
 )
 
-const forUpdateClause = " FOR UPDATE"
+var (
+	publishedSuites = table.TaskVersionSuites.FromSchema("")
+	suiteDrafts     = table.TestSuiteDrafts.FromSchema("")
+)
+
+func unpublishedSuiteDraft(id uuid.UUID, revision int) jet.BoolExpression {
+	d := suiteDrafts
+
+	return d.ID.EQ(jet.UUID(id)).AND(d.Revision.EQ(jet.Int(int64(revision)))).AND(d.PublishedVersionID.IS_NULL())
+}
 
 func (r *Postgres) GetPublishedSuite(ctx context.Context, taskID, versionID uuid.UUID) (*domain.PublishedSuite, error) {
 	s := domain.PublishedSuite{TaskID: taskID, TaskVersionID: versionID}
 	var raw []byte
 	var checksum string
-	err := r.query.QueryRow(ctx, `SELECT suite_id,suite_version,manifest_sha256,definition,definition_sha256 FROM task_version_suites WHERE task_id=$1 AND task_version_id=$2`, taskID, versionID).Scan(&s.Reference.ID, &s.Reference.Version, &s.Reference.ChecksumSHA256, &raw, &checksum)
+	v := publishedSuites
+	statement := v.SELECT(v.SuiteID, v.SuiteVersion, v.ManifestSha256, v.Definition, v.DefinitionSha256).
+		WHERE(v.TaskID.EQ(jet.UUID(taskID)).AND(v.TaskVersionID.EQ(jet.UUID(versionID))))
+	err := queryRow(ctx, r.query, statement).Scan(&s.Reference.ID, &s.Reference.Version, &s.Reference.ChecksumSHA256, &raw, &checksum)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -50,18 +64,25 @@ func (r *Postgres) InsertPublishedSuite(ctx context.Context, s domain.PublishedS
 	if hash != s.Reference.ChecksumSHA256 {
 		return errors.New("suite manifest checksum mismatch")
 	}
-	_, err = r.query.Exec(ctx, `INSERT INTO task_version_suites(task_version_id,task_id,suite_id,suite_version,manifest_sha256,definition_sha256,definition) VALUES($1,$2,$3,$4,$5,$6,$7)`, s.TaskVersionID, s.TaskID, s.Reference.ID, s.Reference.Version, s.Reference.ChecksumSHA256, s.Definition.Checksum(), raw)
+	v := publishedSuites
+	statement := v.INSERT(v.TaskVersionID, v.TaskID, v.SuiteID, v.SuiteVersion,
+		v.ManifestSha256, v.DefinitionSha256, v.Definition).
+		VALUES(param(s.TaskVersionID), param(s.TaskID), param(s.Reference.ID), s.Reference.Version,
+			s.Reference.ChecksumSHA256, s.Definition.Checksum(), jsonbParam(raw))
+	_, err = execStmt(ctx, r.query, statement)
 
 	return err
 }
 func (r *Postgres) GetSuiteDraft(ctx context.Context, id uuid.UUID, lock bool) (domain.SuiteDraft, error) {
 	var d domain.SuiteDraft
 	var raw []byte
-	q := `SELECT id,task_id,base_version_id,revision,definition,published_version_id FROM test_suite_drafts WHERE id=$1`
+	draft := suiteDrafts
+	statement := draft.SELECT(draft.ID, draft.TaskID, draft.BaseVersionID, draft.Revision, draft.Definition, draft.PublishedVersionID).
+		WHERE(draft.ID.EQ(jet.UUID(id)))
 	if lock {
-		q += forUpdateClause
+		statement = statement.FOR(jet.UPDATE())
 	}
-	err := r.query.QueryRow(ctx, q, id).Scan(&d.ID, &d.TaskID, &d.BaseVersionID, &d.Revision, &raw, &d.PublishedVersionID)
+	err := queryRow(ctx, r.query, statement).Scan(&d.ID, &d.TaskID, &d.BaseVersionID, &d.Revision, &raw, &d.PublishedVersionID)
 	if err != nil {
 		return d, notFound(err, apperror.TaskNotFound, "suite draft not found")
 	}
@@ -74,7 +95,10 @@ func (r *Postgres) InsertSuiteDraft(ctx context.Context, d domain.SuiteDraft) er
 	if err != nil {
 		return err
 	}
-	_, err = r.query.Exec(ctx, `INSERT INTO test_suite_drafts(id,task_id,base_version_id,revision,definition) VALUES($1,$2,$3,$4,$5)`, d.ID, d.TaskID, d.BaseVersionID, d.Revision, raw)
+	draft := suiteDrafts
+	statement := draft.INSERT(draft.ID, draft.TaskID, draft.BaseVersionID, draft.Revision, draft.Definition).
+		VALUES(param(d.ID), param(d.TaskID), param(d.BaseVersionID), d.Revision, jsonbParam(raw))
+	_, err = execStmt(ctx, r.query, statement)
 
 	return err
 }
@@ -83,17 +107,23 @@ func (r *Postgres) UpdateSuiteDraft(ctx context.Context, d domain.SuiteDraft, re
 	if err != nil {
 		return false, err
 	}
-	tag, err := r.query.Exec(ctx, `UPDATE test_suite_drafts SET definition=$3,revision=revision+1 WHERE id=$1 AND revision=$2 AND published_version_id IS NULL`, d.ID, revision, raw)
+	draft := suiteDrafts
+	statement := draft.UPDATE(draft.Definition, draft.Revision).
+		SET(jsonbParam(raw), draft.Revision.ADD(jet.Int(1))).WHERE(unpublishedSuiteDraft(d.ID, revision))
+	tag, err := execStmt(ctx, r.query, statement)
 
 	return tag.RowsAffected() == 1, err
 }
 func (r *Postgres) DeleteSuiteDraft(ctx context.Context, id uuid.UUID, revision int) (bool, error) {
-	tag, err := r.query.Exec(ctx, `DELETE FROM test_suite_drafts WHERE id=$1 AND revision=$2 AND published_version_id IS NULL`, id, revision)
+	statement := suiteDrafts.DELETE().WHERE(unpublishedSuiteDraft(id, revision))
+	tag, err := execStmt(ctx, r.query, statement)
 
 	return tag.RowsAffected() == 1, err
 }
 func (r *Postgres) MarkSuitePublished(ctx context.Context, id uuid.UUID, revision int, versionID uuid.UUID) (bool, error) {
-	tag, err := r.query.Exec(ctx, `UPDATE test_suite_drafts SET published_version_id=$3 WHERE id=$1 AND revision=$2 AND published_version_id IS NULL`, id, revision, versionID)
+	statement := suiteDrafts.UPDATE(suiteDrafts.PublishedVersionID).SET(param(versionID)).
+		WHERE(unpublishedSuiteDraft(id, revision))
+	tag, err := execStmt(ctx, r.query, statement)
 
 	return tag.RowsAffected() == 1, err
 }

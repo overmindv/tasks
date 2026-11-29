@@ -72,15 +72,44 @@ docker build -t tasks:local .
 
 Административные и пользовательские методы доверяют заголовкам `X-User-ID` и `X-User-Roles`, которые может выставлять только `api-gateway` во внутренней сети.
 
-## Jet: общая конвенция OVM-341
+## Генерация Jet (OVM-344)
 
-Jet закреплён в `go.mod` на `v2.15.0`; CLI объявлен через `tool` и запускается
-командой `go tool jet`. Это сохраняет версию при `go mod tidy` до переноса SQL.
-Перевод repository на сгенерированные таблицы выполняется отдельно в OVM-344.
-Модели читаются из live-схемы БД владельца после миграций, коммитятся и не
-редактируются вручную. Целевой каталог: `internal/adapter/postgres/generated`.
-`make jet-generate` читает `JET_DATABASE_DSN` из окружения и использует
-`JET_SCHEMA=public`. CLI пока сохраняет legacy-подкаталоги имени БД/схемы;
-нормализация пути и перевод потребителей входят в сервисную задачу выше.
+Jet и tool pin закреплены в `go.mod` на `v2.15.0`. Генератор читает live-схему
+PostgreSQL после миграций. Храните сгенерированные `model`, `table` и `view` в
+`internal/adapter/postgres/generated`. Путь не зависит от имени БД. Служебная
+таблица goose исключена. Редактируйте миграции и запускайте генератор.
 
-Порядок генерации и проверки дрейфа: [конвенция Jet](https://github.com/overmindv/docs/blob/main/architecture/jet-generation.md).
+Для локальной генерации выделенная PostgreSQL 17 слушает только
+`127.0.0.1:55440`. `make jet-db` запускает её через Compose и применяет миграции
+Tasks. Передавайте DSN генератору через переменную окружения `JET_DATABASE_DSN`.
+
+```bash
+make jet-db
+export JET_DATABASE_DSN='postgres://tasks_jet_test@127.0.0.1:55440/tasks_jet_test?sslmode=disable'
+make jet-generate
+make jet-check
+docker compose -f compose.jet.yaml down
+```
+
+`JET_SCHEMA` по умолчанию равна `public`. `JET_OUTPUT_DIR` переопределяет путь
+вывода. Генерация принимает пустой каталог или дерево файлов Jet по пути без
+символических ссылок. `make jet-check` сравнивает временный результат с текущим каталогом и
+обнаруживает дрейф схемы. CI запускает проверку на мигрированной компонентной БД.
+
+PostgreSQL-адаптер, очередь исполнения, очередь результатов обучения и хранилище
+диспетчера активности используют generated columns с `FromSchema("")`.
+pgx выполняет параметризованные Jet-запросы и управляет транзакциями. Для
+PostgreSQL применяются следующие точечные выражения.
+
+- Аргументы pgx для nullable UUID, UUID-массивов, JSONB и BYTEA сохраняют
+  исходные значения. Сравнения с позициями журналов используют bigint.
+- Фиксированные литералы в предикатах сохраняют применимость частичных
+  индексов при generic plan. `FETCH FIRST` сохраняет ошибку PostgreSQL для
+  отрицательного ограничения.
+- Для replay сохранён `AS MATERIALIZED` одноимённого CTE. Jet v2.15.0
+  поддерживает `AS` и `AS NOT MATERIALIZED`.
+- Встроенные SQL-функции и операторы обслуживают advisory locks, sequence
+  editorial, часы БД, JSON, упорядоченный `string_agg` и разность timestamp.
+- Бинарный `COPY` при экспорте берёт имена таблицы и колонок из generated columns.
+
+[Общая конвенция Jet](https://github.com/overmindv/docs/blob/main/architecture/jet-generation.md)

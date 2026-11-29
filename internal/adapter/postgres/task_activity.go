@@ -4,24 +4,24 @@ import (
 	"context"
 	"fmt"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/domain"
 )
 
-const taskActivityChangesQuery = `
-	SELECT revision, event_id, occurred_at, task_id, task_version_id, event_type,
-	       title, topic_id, task_type, difficulty
-	FROM task_activity_changes
-	WHERE revision > $1 AND revision <= $2
-	ORDER BY revision
-	LIMIT $3`
+var (
+	activityClock   = table.TaskActivityClock.FromSchema("")
+	activityChanges = table.TaskActivityChanges.FromSchema("")
+)
 
 // TaskActivityWatermark возвращает зафиксированное значение часов журнала.
 // Часы обновляются в транзакции смены статуса, поэтому номер совпадает
 // с порядком коммитов и читатель не пропускает ещё не подтверждённые записи.
 func (r *Postgres) TaskActivityWatermark(ctx context.Context) (int64, error) {
 	var revision int64
-	if err := r.query.QueryRow(ctx, `SELECT revision FROM task_activity_clock WHERE singleton`).Scan(&revision); err != nil {
+	statement := activityClock.SELECT(activityClock.Revision).WHERE(activityClock.Singleton)
+	if err := queryRow(ctx, r.query, statement).Scan(&revision); err != nil {
 		return 0, fmt.Errorf("read task activity watermark: %w", err)
 	}
 
@@ -30,7 +30,12 @@ func (r *Postgres) TaskActivityWatermark(ctx context.Context) (int64, error) {
 
 // TaskActivityChanges читает ограниченную страницу журнала публикаций.
 func (r *Postgres) TaskActivityChanges(ctx context.Context, watermark, after int64, limit int) ([]domain.TaskActivityChange, error) {
-	rows, err := r.query.Query(ctx, taskActivityChangesQuery, after, watermark, limit)
+	c := activityChanges
+	statement := c.SELECT(c.Revision, c.EventID, c.OccurredAt, c.TaskID, c.TaskVersionID, c.EventType,
+		c.Title, c.TopicID, c.TaskType, c.Difficulty).
+		WHERE(c.Revision.GT(jet.Int64(after)).AND(c.Revision.LT_EQ(jet.Int64(watermark)))).
+		ORDER_BY(c.Revision.ASC())
+	rows, err := queryRows(ctx, r.query, fetchLimit(statement, limit))
 	if err != nil {
 		return nil, fmt.Errorf("read task activity changes: %w", err)
 	}

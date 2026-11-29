@@ -20,7 +20,11 @@
 - `internal/transport/kafka` — outbox dispatcher и result consumer;
 - `cmd/tasks` — wiring, сигналы и lifecycle процесса.
 
-Transport DTO не используются как доменные или PostgreSQL-модели. Все SQL-операции строятся Jet expressions, входные значения параметризуются.
+Transport DTO не используются как доменные или PostgreSQL-модели. PostgreSQL-адаптер
+строит запросы через Jet и таблицы из `internal/adapter/postgres/generated`.
+`FromSchema("")` сохраняет поиск через `search_path` пула Tasks. pgx передаёт
+аргументы и выполняет операции в исходных границах транзакций.
+[Генерация и drift check](../README.md#генерация-jet-ovm-344).
 
 ## Версионирование
 
@@ -71,8 +75,9 @@ rebalance timeout 60 секунд. При исчерпании бюджета co
 
 ## Лента активности (Feed)
 
-Публикация задачи пишет business-событие в `task.activity.v1` через parker-outbox
-в транзакции смены статуса. Для пересборки ленты после retention Kafka сервис
+Публикация задачи пишет business-событие в `task.activity.v1` через outbox
+в транзакции смены статуса. Jet-адаптер Tasks обслуживает эту таблицу, а
+диспетчер Parker публикует события с существующим протоколом lease и retry. Для пересборки ленты после retention Kafka сервис
 дополнительно ведёт durable-журнал `task_activity_changes`: триггер на `tasks`
 фиксирует публикацию и снятие с публикации в порядке коммитов. Журнал отдаётся
 внутренним потребителям страницами на закреплённом watermark:
