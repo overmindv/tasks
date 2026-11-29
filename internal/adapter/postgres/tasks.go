@@ -7,7 +7,6 @@ import (
 	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/apperror"
 	"github.com/overmindv/tasks/internal/domain"
 	"github.com/samber/lo"
@@ -291,7 +290,7 @@ func (r *Postgres) SetTaskStatus(ctx context.Context, taskID uuid.UUID, status d
 // InsertTaskActivityOutbox сохраняет business-событие публикации задачи
 // в стандартную parker-таблицу outbox (в той же транзакции, что и статус).
 func (r *Postgres) InsertTaskActivityOutbox(ctx context.Context, message domain.TaskActivityOutboxMessage) error {
-	outbox := table.Outbox.FromSchema("")
+	outbox := activityOutbox
 	statement := outbox.INSERT(outbox.ID, outbox.Topic, outbox.MessageKey, outbox.MessageValue).
 		VALUES(param(message.ID), message.Topic, message.Key, param(message.Value))
 	if _, err := execStmt(ctx, r.query, statement); err != nil {
