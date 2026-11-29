@@ -73,6 +73,10 @@ jobs:
           go-version-file: go.mod
       - name: Run component tests
         run: make ctest
+      - name: Check generated Jet models
+        env:
+          JET_DATABASE_DSN: ${{ env.COMPONENT_TEST_DSN }}
+        run: make jet-check
 
   # E2E-CI отключён# e2e:
   #   permissions:

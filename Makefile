@@ -1,5 +1,6 @@
 JET_SCHEMA ?= public
 JET_OUTPUT_DIR ?= ./internal/adapter/postgres/generated
+export JET_SCHEMA JET_OUTPUT_DIR
 
 LOCAL_BIN := $(CURDIR)/bin
 GOLANGCI_LINT := $(LOCAL_BIN)/golangci-lint
@@ -51,11 +52,17 @@ migrate-up:
 migrate-down:
 	go run ./cmd/tasks migrate --dir migrations --dsn "$(DATABASE_URL)" down
 
-# jet-generate — перегенерирует типизированные Jet-модели из live-schema БД.
-# Нужен только при изменении схемы; требует поднятого PostgreSQL.
+.PHONY: jet-db jet-generate jet-check
+# jet-db использует только выделенную локальную PostgreSQL Compose.
+jet-db:
+	docker compose -f compose.jet.yaml up -d --wait
+	@go run ./cmd/tasks migrate --dir migrations --dsn 'postgres://tasks_jet_test@127.0.0.1:55440/tasks_jet_test?sslmode=disable' up
+
 jet-generate:
-	@test -n "$$JET_DATABASE_DSN" || { echo "JET_DATABASE_DSN is required" >&2; exit 1; }
-	@go tool jet -source=postgres -dsn="$$JET_DATABASE_DSN" -schema="$(JET_SCHEMA)" -path="$(JET_OUTPUT_DIR)" >/dev/null 2>&1 || { echo "Jet generation failed; check database access and schema" >&2; exit 1; }
+	@sh scripts/jet.sh generate
+
+jet-check:
+	@sh scripts/jet.sh check
 
 # tidy — приводит go.mod/go.sum в соответствие с импортами.
 tidy:
