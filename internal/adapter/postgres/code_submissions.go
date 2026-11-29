@@ -6,45 +6,43 @@ import (
 	"fmt"
 	"time"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/apperror"
 	"github.com/overmindv/tasks/internal/domain"
 )
 
-const codeSubmissionColumns = `
-    cs.id,
-    cs.user_id,
-    cs.task_id,
-    cs.task_version_id,
-    tv.version_number,
-    cs.execution_id,
-    cs.correlation_id,
-    cs.idempotency_key,
-    cs.request_hash,
-    cs.language,
-    cs.source_file_name,
-    COALESCE(cs.source_code, ''),
-    cs.status,
-    cs.verdict,
-    cs.compilation_result,
-    cs.execution_result,
-    cs.test_results,
-    cs.error_code,
-    cs.error_message,
-    cs.created_at,
-    cs.updated_at,
-    cs.completed_at,
-    cs.attempts,
-    cs.next_attempt_at, cs.run_mode`
+var (
+	codeSubmissions = table.CodeSubmissions.FromSchema("")
+
+	// Фиксированные SQL-литералы сохраняют применимость частичных индексов при generic plan.
+	queued    = jet.RawString("'queued'")
+	completed = jet.RawString("'completed'")
+	editorial = jet.RawString("'editorial'")
+	graded    = jet.RawString("'graded'")
+	accepted  = jet.RawString("'accepted'")
+)
+
+func selectCodeSubmissions() jet.SelectStatement {
+	cs := codeSubmissions
+
+	return jet.SELECT(
+		cs.ID, cs.UserID, cs.TaskID, cs.TaskVersionID, taskVersions.VersionNumber,
+		cs.ExecutionID, cs.CorrelationID, cs.IdempotencyKey, cs.RequestHash,
+		cs.Language, cs.SourceFileName, jet.COALESCE(cs.SourceCode, jet.String("")),
+		cs.Status, cs.Verdict, cs.CompilationResult, cs.ExecutionResult, cs.TestResults,
+		cs.ErrorCode, cs.ErrorMessage, cs.CreatedAt, cs.UpdatedAt, cs.CompletedAt,
+		cs.Attempts, cs.NextAttemptAt, cs.RunMode,
+	).FROM(cs.INNER_JOIN(taskVersions, taskVersions.ID.EQ(cs.TaskVersionID)))
+}
 
 // FindCodeSubmissionByIdempotency ищет программное решение пользователя по ключу запроса.
 func (r *Postgres) FindCodeSubmissionByIdempotency(ctx context.Context, userID, key uuid.UUID) (*domain.CodeSubmission, error) {
-	query := `SELECT ` + codeSubmissionColumns + `
-        FROM code_submissions cs
-        INNER JOIN task_versions tv ON tv.id = cs.task_version_id
-        WHERE cs.user_id = $1 AND cs.idempotency_key = $2`
-	submission, err := scanCodeSubmission(r.query.QueryRow(ctx, query, userID, key))
+	statement := selectCodeSubmissions().WHERE(codeSubmissions.UserID.EQ(jet.UUID(userID)).
+		AND(codeSubmissions.IdempotencyKey.EQ(jet.UUID(key))))
+	submission, err := scanCodeSubmission(queryRow(ctx, r.query, statement))
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
@@ -61,28 +59,22 @@ func (r *Postgres) InsertCodeSubmission(ctx context.Context, submission domain.C
 	if submission.RunMode == "" {
 		submission.RunMode = domain.RunModeSamples
 	}
-	_, err := r.query.Exec(ctx, `
-        INSERT INTO code_submissions (
-            id, user_id, task_id, task_version_id, execution_id, correlation_id,
-            idempotency_key, request_hash, language, source_file_name, source_code, status, attempts, next_attempt_at, run_mode, editorial_sequence
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-            CASE WHEN $15='editorial' THEN nextval('editorial_run_order') ELSE NULL END)`,
-		submission.ID,
-		submission.UserID,
-		submission.TaskID,
-		submission.TaskVersionID,
-		submission.ExecutionID,
-		submission.CorrelationID,
-		submission.IdempotencyKey,
-		submission.RequestHash,
-		submission.Language,
-		submission.SourceFileName,
-		submission.SourceCode,
-		submission.Status,
-		submission.Attempts,
-		submission.NextAttemptAt,
-		submission.RunMode,
+	cs := codeSubmissions
+	mode := jet.String(string(submission.RunMode))
+	order := jet.CASE().WHEN(mode.EQ(editorial)).
+		THEN(jet.Func("nextval", jet.RawString("'editorial_run_order'"))).ELSE(jet.NULL)
+	statement := cs.INSERT(
+		cs.ID, cs.UserID, cs.TaskID, cs.TaskVersionID, cs.ExecutionID, cs.CorrelationID,
+		cs.IdempotencyKey, cs.RequestHash, cs.Language, cs.SourceFileName, cs.SourceCode,
+		cs.Status, cs.Attempts, cs.NextAttemptAt, cs.RunMode, cs.EditorialSequence,
+	).VALUES(
+		param(submission.ID), param(submission.UserID), param(submission.TaskID),
+		param(submission.TaskVersionID), param(submission.ExecutionID), param(submission.CorrelationID),
+		param(submission.IdempotencyKey), submission.RequestHash, submission.Language,
+		submission.SourceFileName, submission.SourceCode, submission.Status, submission.Attempts,
+		param(submission.NextAttemptAt), mode, order,
 	)
+	_, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("execute insert code submission: %w", err)
 	}
@@ -92,11 +84,8 @@ func (r *Postgres) InsertCodeSubmission(ctx context.Context, submission domain.C
 
 // GetCodeSubmission возвращает программное решение и полученный результат sandbox.
 func (r *Postgres) GetCodeSubmission(ctx context.Context, id uuid.UUID) (domain.CodeSubmission, error) {
-	query := `SELECT ` + codeSubmissionColumns + `
-        FROM code_submissions cs
-        INNER JOIN task_versions tv ON tv.id = cs.task_version_id
-        WHERE cs.id = $1`
-	submission, err := scanCodeSubmission(r.query.QueryRow(ctx, query, id))
+	statement := selectCodeSubmissions().WHERE(codeSubmissions.ID.EQ(jet.UUID(id)))
+	submission, err := scanCodeSubmission(queryRow(ctx, r.query, statement))
 	if err != nil {
 		return domain.CodeSubmission{}, notFound(err, apperror.CodeSubmissionNotFound, "результат запуска не найден")
 	}
@@ -106,10 +95,9 @@ func (r *Postgres) GetCodeSubmission(ctx context.Context, id uuid.UUID) (domain.
 
 // GetCodeSubmissionForUpdate сериализует переходы попытки внутри транзакции.
 func (r *Postgres) GetCodeSubmissionForUpdate(ctx context.Context, id uuid.UUID) (domain.CodeSubmission, error) {
-	query := `SELECT ` + codeSubmissionColumns + `
- FROM code_submissions cs INNER JOIN task_versions tv ON tv.id = cs.task_version_id
- WHERE cs.id = $1 FOR UPDATE OF cs`
-	submission, err := scanCodeSubmission(r.query.QueryRow(ctx, query, id))
+	statement := selectCodeSubmissions().
+		WHERE(codeSubmissions.ID.EQ(jet.UUID(id))).FOR(jet.UPDATE().OF(codeSubmissions))
+	submission, err := scanCodeSubmission(queryRow(ctx, r.query, statement))
 	if err != nil {
 		return domain.CodeSubmission{}, notFound(err, apperror.CodeSubmissionNotFound, "code submission not found")
 	}
@@ -119,13 +107,14 @@ func (r *Postgres) GetCodeSubmissionForUpdate(ctx context.Context, id uuid.UUID)
 
 // ListCodeSubmissions возвращает историю программных решений пользователя.
 func (r *Postgres) ListCodeSubmissions(ctx context.Context, filter domain.CodeSubmissionFilter) ([]domain.CodeSubmission, error) {
-	query := `SELECT ` + codeSubmissionColumns + `
-        FROM code_submissions cs
-        INNER JOIN task_versions tv ON tv.id = cs.task_version_id
-        WHERE cs.user_id = $1 AND cs.run_mode <> 'editorial' AND ($2::uuid IS NULL OR cs.task_id = $2)
-        ORDER BY cs.created_at DESC, cs.id DESC
-        LIMIT $3 OFFSET $4`
-	rows, err := r.query.Query(ctx, query, filter.UserID, filter.TaskID, filter.Limit, filter.Offset)
+	cs := codeSubmissions
+	condition := cs.UserID.EQ(jet.UUID(filter.UserID)).AND(cs.RunMode.NOT_EQ(editorial))
+	if filter.TaskID != nil {
+		condition = condition.AND(cs.TaskID.EQ(jet.UUID(*filter.TaskID)))
+	}
+	statement := selectCodeSubmissions().WHERE(condition).
+		ORDER_BY(cs.CreatedAt.DESC(), cs.ID.DESC()).OFFSET(int64(filter.Offset))
+	rows, err := queryRows(ctx, r.query, fetchLimit(statement, filter.Limit))
 	if err != nil {
 		return nil, fmt.Errorf("query code submission history: %w", err)
 	}
@@ -175,37 +164,18 @@ func (r *Postgres) CompleteCodeSubmission(ctx context.Context, result domain.Cod
 		errorCode = result.Failure.Code
 		errorMessage = result.Failure.Message
 	}
-	tag, err := r.query.Exec(ctx, `
-        UPDATE code_submissions
-        SET status = 'completed',
-            verdict = $7,
-            compilation_result = $8::jsonb,
-            execution_result = $9::jsonb,
-            test_results = $10::jsonb,
-            error_code = $11,
-            error_message = $12,
-            completed_at = $13,
-            updated_at = now()
-        WHERE id = $1
-          AND execution_id = $2
-          AND correlation_id = $3
-          AND task_id = $4
-          AND task_version_id = $5
-          AND status = $6`,
-		result.ID,
-		result.ExecutionID,
-		result.CorrelationID,
-		result.TaskID,
-		result.TaskVersionID,
-		domain.CodeSubmissionStatusQueued,
-		*result.Verdict,
-		compilation,
-		executionResult,
-		tests,
-		errorCode,
-		errorMessage,
-		result.CompletedAt,
-	)
+	cs := codeSubmissions
+	statement := cs.UPDATE(cs.Status, cs.Verdict, cs.CompilationResult, cs.ExecutionResult,
+		cs.TestResults, cs.ErrorCode, cs.ErrorMessage, cs.CompletedAt, cs.UpdatedAt).
+		SET(completed, string(*result.Verdict), jsonbParam(compilation), jsonbParam(executionResult),
+			jsonbParam(tests), param(errorCode), param(errorMessage), param(result.CompletedAt), jet.NOW()).
+		WHERE(cs.ID.EQ(jet.UUID(result.ID)).
+			AND(cs.ExecutionID.EQ(jet.UUID(result.ExecutionID))).
+			AND(cs.CorrelationID.EQ(jet.UUID(result.CorrelationID))).
+			AND(cs.TaskID.EQ(jet.UUID(result.TaskID))).
+			AND(cs.TaskVersionID.EQ(jet.UUID(result.TaskVersionID))).
+			AND(cs.Status.EQ(queued)))
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return false, fmt.Errorf("execute complete code submission: %w", err)
 	}
@@ -217,24 +187,13 @@ func (r *Postgres) CompleteCodeSubmission(ctx context.Context, result domain.Cod
 // UPDATE защищён статусом и верхней границей попыток: false означает, что
 // запуск завершён конкурентно или попытки исчерпаны.
 func (r *Postgres) BumpCodeSubmissionAttempt(ctx context.Context, id, expectedExecutionID, nextExecutionID uuid.UUID, maxAttempts int, nextAttemptAt time.Time) (bool, error) {
-	tag, err := r.query.Exec(ctx, `
-        UPDATE code_submissions
-        SET attempts = attempts + 1,
-            execution_id = $6,
-            next_attempt_at = $3,
-            updated_at = now()
-        WHERE id = $1
-          AND status = $2
-          AND attempts < $4
-          AND execution_id = $5
-          AND $6 <> $5`,
-		id,
-		domain.CodeSubmissionStatusQueued,
-		nextAttemptAt,
-		maxAttempts,
-		expectedExecutionID,
-		nextExecutionID,
-	)
+	cs := codeSubmissions
+	statement := cs.UPDATE(cs.Attempts, cs.ExecutionID, cs.NextAttemptAt, cs.UpdatedAt).
+		SET(cs.Attempts.ADD(jet.Int(1)), jet.UUID(nextExecutionID), param(nextAttemptAt), jet.NOW()).
+		WHERE(cs.ID.EQ(jet.UUID(id)).AND(cs.Status.EQ(queued)).
+			AND(cs.Attempts.LT(jet.Int(int64(maxAttempts)))).AND(cs.ExecutionID.EQ(jet.UUID(expectedExecutionID))).
+			AND(jet.UUID(nextExecutionID).NOT_EQ(jet.UUID(expectedExecutionID))))
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return false, fmt.Errorf("execute bump code submission attempt: %w", err)
 	}
@@ -245,19 +204,15 @@ func (r *Postgres) BumpCodeSubmissionAttempt(ctx context.Context, id, expectedEx
 // FindExpiredQueuedCodeSubmissions возвращает заброшенные реaper-а queued-запуски:
 // sandbox не ответил в течение окна next_attempt_at.
 func (r *Postgres) FindExpiredQueuedCodeSubmissions(ctx context.Context, limit int) ([]domain.CodeSubmission, error) {
-	query := `SELECT ` + codeSubmissionColumns + `
-        FROM code_submissions cs
-        INNER JOIN task_versions tv ON tv.id = cs.task_version_id
-        WHERE cs.status = $1
-          AND cs.next_attempt_at <= now()
-        ORDER BY cs.next_attempt_at, cs.created_at, cs.id
-        LIMIT $2`
-	rows, err := r.query.Query(ctx, query, domain.CodeSubmissionStatusQueued, limit)
+	cs := codeSubmissions
+	statement := selectCodeSubmissions().WHERE(cs.Status.EQ(queued).AND(cs.NextAttemptAt.LT_EQ(jet.NOW()))).
+		ORDER_BY(cs.NextAttemptAt.ASC(), cs.CreatedAt.ASC(), cs.ID.ASC())
+	rows, err := queryRows(ctx, r.query, fetchLimit(statement, limit))
 	if err != nil {
 		return nil, fmt.Errorf("query expired queued code submissions: %w", err)
 	}
 	defer rows.Close()
-	items := make([]domain.CodeSubmission, 0, limit)
+	items := make([]domain.CodeSubmission, 0, max(limit, 0))
 	for rows.Next() {
 		item, scanErr := scanCodeSubmission(rows)
 		if scanErr != nil {

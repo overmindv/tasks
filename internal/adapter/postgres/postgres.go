@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
@@ -37,7 +38,7 @@ func New(pool *pgxpool.Pool) *Postgres {
 
 // Ping проверяет доступность PostgreSQL.
 func (r *Postgres) Ping(ctx context.Context) error {
-	if err := queryRow(ctx, r.query, jet.SELECT(jet.Int(1))).Scan(new(int)); err != nil {
+	if err := queryRow(ctx, r.query, jet.SELECT(jet.Int32(1))).Scan(new(int)); err != nil {
 		return fmt.Errorf("ping postgres: %w", err)
 	}
 
@@ -105,6 +106,32 @@ func param(value any) jet.Expression {
 
 func uuidArray(value any) jet.Array[jet.StringExpression] {
 	return jet.ArrayExp[jet.StringExpression](jet.CAST(param(value)).AS("uuid[]"))
+}
+
+func jsonbParam(value any) jet.StringExpression {
+	return jet.StringExp(jet.CAST(param(value)).AS("jsonb"))
+}
+
+// fetchLimit сохраняет ошибку PostgreSQL для отрицательных лимитов.
+// Jet LIMIT с отрицательным числом полностью убирает ограничение.
+func fetchLimit(statement jet.SelectStatement, limit int) jet.SelectStatement {
+	return statement.FETCH_FIRST(jet.Int(int64(limit))).ROWS_ONLY()
+}
+
+func clockTimestamp() jet.TimestampzExpression {
+	return jet.TimestampzExp(jet.Func("clock_timestamp"))
+}
+
+// materialized сохраняет барьер PostgreSQL для CTE. Jet поддерживает только AS и AS NOT MATERIALIZED.
+type materialized struct {
+	jet.Statement
+	name string
+}
+
+func (m materialized) Sql() (string, []any) {
+	query, args := m.Statement.Sql()
+
+	return strings.Replace(query, m.name+" AS (", m.name+" AS MATERIALIZED (", 1), args
 }
 
 // uuidExpressions преобразует UUID в Jet-выражения для IN.
