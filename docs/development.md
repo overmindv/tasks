@@ -150,8 +150,8 @@ GetTaskHints(ctx context.Context, taskID uuid.UUID) ([]domain.TaskHint, error)
 
 Реализуйте метод на `*Postgres` (pgx + типизированные Jet-выражения), например в `tasks.go`.
 Все запросы — параметризованные Jet-выражения; без конкатенации пользовательского ввода.
-Если появляются новые таблицы/колонки — добавьте структуру в `schema.go` и миграцию
-в `migrations/` (append-only), затем `make jet-generate`, если используете сгенерированные модели.
+Для новых таблиц и колонок добавьте append-only миграцию в `migrations/`,
+затем запустите [генерацию и drift check](../README.md#генерация-jet-ovm-344).
 
 ### Шаг 6. Тесты
 
@@ -170,6 +170,6 @@ GetTaskHints(ctx context.Context, taskID uuid.UUID) ([]domain.TaskHint, error)
   Если домен новый — создайте файл `internal/transport/httpapi/<domain>.go` и добавьте обзорный
   комментарий в его начало.
 - **Нужна ли новая таблица?** Да, если данных нет в `tasks`/`task_versions`/`task_options`
-  (`submissions`/`submission_answers` для решений). Добавьте миграцию и структуру в `schema.go`.
+  (`submissions`/`submission_answers` для решений). После миграции обновите generated-модели.
 - **Где валидировать?** Инварианты и бизнес-правила — `internal/domain`/`usecase`;
   в transport — только распаковка DTO и формат (типы, UUID).
