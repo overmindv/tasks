@@ -4,16 +4,35 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/apperror"
 	"github.com/overmindv/tasks/internal/domain"
 )
 
-const candidateColumns = `id, status, revision, external_id, source_id, source_name, source_url, source_hash,
-source_published_at, retrieved_at, collection_job_id, topic_id, title, statement, difficulty, problem_list_id,
-approved_task_id, reviewed_by, reviewed_at, rejection_reason, created_at, updated_at, problem_list_position`
+var (
+	candidatesTable      = table.TaskCandidates.FromSchema("")
+	candidateTags        = table.TaskCandidateTags.FromSchema("")
+	candidateExamples    = table.TaskCandidateExamples.FromSchema("")
+	candidateConstraints = table.TaskCandidateConstraints.FromSchema("")
+	pendingCandidate     = jet.String("pending")
+)
+
+func selectCandidates() jet.SelectStatement {
+	c := candidatesTable
+
+	return c.SELECT(c.ID, c.Status, c.Revision, c.ExternalID, c.SourceID, c.SourceName, c.SourceURL, c.SourceHash,
+		c.SourcePublishedAt, c.RetrievedAt, c.CollectionJobID, c.TopicID, c.Title, c.Statement, c.Difficulty, c.ProblemListID,
+		c.ApprovedTaskID, c.ReviewedBy, c.ReviewedAt, c.RejectionReason, c.CreatedAt, c.UpdatedAt, c.ProblemListPosition)
+}
+
+func pendingCandidateRevision(id uuid.UUID, revision int) jet.BoolExpression {
+	c := candidatesTable
+
+	return c.ID.EQ(jet.UUID(id)).AND(c.Status.EQ(pendingCandidate)).AND(c.Revision.EQ(jet.Int(int64(revision))))
+}
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -23,15 +42,16 @@ type rowScanner interface {
 // ON CONFLICT DO NOTHING не переводит транзакцию в aborted, поэтому повтор
 // импорта остаётся идемпотентным внутри одной транзакции со списком.
 func (r *Postgres) InsertCandidate(ctx context.Context, candidate domain.TaskCandidate) (bool, error) {
-	tag, err := r.query.Exec(ctx, `INSERT INTO task_candidates (
-id, status, revision, external_id, source_id, source_name, source_url, source_hash, source_published_at,
-retrieved_at, collection_job_id, title, statement, difficulty, problem_list_id, problem_list_position
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-ON CONFLICT DO NOTHING`,
-		candidate.ID, candidate.Status, candidate.Revision, candidate.ExternalID, candidate.SourceID,
-		candidate.SourceName, candidate.SourceURL, candidate.SourceHash, candidate.SourcePublishedAt,
-		candidate.RetrievedAt, candidate.CollectionJobID, candidate.Title, candidate.Statement, candidate.Difficulty,
-		candidate.ProblemListID, candidate.ProblemListPosition)
+	c := candidatesTable
+	statement := c.INSERT(c.ID, c.Status, c.Revision, c.ExternalID, c.SourceID, c.SourceName, c.SourceURL,
+		c.SourceHash, c.SourcePublishedAt, c.RetrievedAt, c.CollectionJobID, c.Title, c.Statement,
+		c.Difficulty, c.ProblemListID, c.ProblemListPosition).
+		VALUES(param(candidate.ID), candidate.Status, candidate.Revision, candidate.ExternalID, candidate.SourceID,
+			candidate.SourceName, candidate.SourceURL, candidate.SourceHash, param(candidate.SourcePublishedAt),
+			param(candidate.RetrievedAt), param(candidate.CollectionJobID), candidate.Title, candidate.Statement,
+			candidate.Difficulty, param(candidate.ProblemListID), param(candidate.ProblemListPosition)).
+		ON_CONFLICT().DO_NOTHING()
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return false, fmt.Errorf("insert task candidate: %w", err)
 	}
@@ -47,11 +67,11 @@ ON CONFLICT DO NOTHING`,
 
 // GetCandidate возвращает кандидата и при необходимости блокирует его строку.
 func (r *Postgres) GetCandidate(ctx context.Context, id uuid.UUID, lock bool) (domain.TaskCandidate, error) {
-	query := `SELECT ` + candidateColumns + ` FROM task_candidates WHERE id = $1`
+	statement := selectCandidates().WHERE(candidatesTable.ID.EQ(jet.UUID(id)))
 	if lock {
-		query += ` FOR UPDATE`
+		statement = statement.FOR(jet.UPDATE())
 	}
-	candidate, err := scanCandidate(r.query.QueryRow(ctx, query, id))
+	candidate, err := scanCandidate(queryRow(ctx, r.query, statement))
 	if err != nil {
 		return domain.TaskCandidate{}, notFound(err, apperror.CandidateNotFound, "кандидат не найден")
 	}
@@ -65,31 +85,23 @@ func (r *Postgres) GetCandidate(ctx context.Context, id uuid.UUID, lock bool) (d
 
 // ListCandidates возвращает очередь с явными фильтрами и стабильной пагинацией.
 func (r *Postgres) ListCandidates(ctx context.Context, filter domain.CandidateFilter) ([]domain.TaskCandidate, error) {
-	clauses := make([]string, 0, 3)
-	args := make([]any, 0, 5)
-	add := func(clause string, value any) {
-		args = append(args, value)
-		clauses = append(clauses, fmt.Sprintf(clause, len(args)))
-	}
+	c := candidatesTable
+	condition := jet.Bool(true)
 	if filter.Status != nil {
-		add("status = $%d", *filter.Status)
+		condition = condition.AND(c.Status.EQ(jet.String(string(*filter.Status))))
 	}
 	if filter.SourceID != "" {
-		add("source_id = $%d", filter.SourceID)
+		condition = condition.AND(c.SourceID.EQ(jet.String(filter.SourceID)))
 	}
 	if filter.Difficulty != nil {
-		add("difficulty = $%d", *filter.Difficulty)
+		condition = condition.AND(c.Difficulty.EQ(jet.String(string(*filter.Difficulty))))
 	}
 	if filter.ProblemListID != nil {
-		add("problem_list_id = $%d", *filter.ProblemListID)
+		condition = condition.AND(c.ProblemListID.EQ(jet.UUID(*filter.ProblemListID)))
 	}
-	query := `SELECT ` + candidateColumns + ` FROM task_candidates`
-	if len(clauses) > 0 {
-		query += ` WHERE ` + strings.Join(clauses, ` AND `)
-	}
-	args = append(args, filter.Limit, filter.Offset)
-	query += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args))
-	rows, err := r.query.Query(ctx, query, args...)
+	statement := selectCandidates().WHERE(condition).
+		ORDER_BY(c.CreatedAt.DESC(), c.ID.DESC()).OFFSET(int64(filter.Offset))
+	rows, err := queryRows(ctx, r.query, fetchLimit(statement, filter.Limit))
 	if err != nil {
 		return nil, fmt.Errorf("query task candidates: %w", err)
 	}
@@ -118,22 +130,24 @@ func (r *Postgres) ListCandidates(ctx context.Context, filter domain.CandidateFi
 
 // UpdateCandidate обновляет только pending-кандидата при совпавшей revision.
 func (r *Postgres) UpdateCandidate(ctx context.Context, candidate domain.TaskCandidate, expectedRevision int) error {
-	tag, err := r.query.Exec(ctx, `UPDATE task_candidates SET topic_id=$1, title=$2, statement=$3, difficulty=$4,
-revision=revision+1, updated_at=now() WHERE id=$5 AND status='pending' AND revision=$6`, candidate.TopicID,
-		candidate.Title, candidate.Statement, candidate.Difficulty, candidate.ID, expectedRevision)
+	c := candidatesTable
+	statement := c.UPDATE(c.TopicID, c.Title, c.Statement, c.Difficulty, c.Revision, c.UpdatedAt).
+		SET(param(candidate.TopicID), candidate.Title, candidate.Statement, candidate.Difficulty,
+			c.Revision.ADD(jet.Int(1)), jet.NOW()).WHERE(pendingCandidateRevision(candidate.ID, expectedRevision))
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("update task candidate: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return apperror.New(apperror.CandidateRevisionConflict, "кандидат изменён или уже обработан", http.StatusConflict)
 	}
-	if _, err := r.query.Exec(ctx, `DELETE FROM task_candidate_tags WHERE candidate_id=$1`, candidate.ID); err != nil {
+	if _, err := execStmt(ctx, r.query, candidateTags.DELETE().WHERE(candidateTags.CandidateID.EQ(jet.UUID(candidate.ID)))); err != nil {
 		return fmt.Errorf("delete candidate tags: %w", err)
 	}
-	if _, err := r.query.Exec(ctx, `DELETE FROM task_candidate_examples WHERE candidate_id=$1`, candidate.ID); err != nil {
+	if _, err := execStmt(ctx, r.query, candidateExamples.DELETE().WHERE(candidateExamples.CandidateID.EQ(jet.UUID(candidate.ID)))); err != nil {
 		return fmt.Errorf("delete candidate examples: %w", err)
 	}
-	if _, err := r.query.Exec(ctx, `DELETE FROM task_candidate_constraints WHERE candidate_id=$1`, candidate.ID); err != nil {
+	if _, err := execStmt(ctx, r.query, candidateConstraints.DELETE().WHERE(candidateConstraints.CandidateID.EQ(jet.UUID(candidate.ID)))); err != nil {
 		return fmt.Errorf("delete candidate constraints: %w", err)
 	}
 
@@ -142,8 +156,11 @@ revision=revision+1, updated_at=now() WHERE id=$5 AND status='pending' AND revis
 
 // MarkCandidateApproved завершает модерацию и связывает кандидата с опубликованной задачей.
 func (r *Postgres) MarkCandidateApproved(ctx context.Context, candidateID, taskID, actorID uuid.UUID, expectedRevision int) error {
-	tag, err := r.query.Exec(ctx, `UPDATE task_candidates SET status='approved', approved_task_id=$1, reviewed_by=$2,
-reviewed_at=now(), revision=revision+1, updated_at=now() WHERE id=$3 AND status='pending' AND revision=$4`, taskID, actorID, candidateID, expectedRevision)
+	c := candidatesTable
+	statement := c.UPDATE(c.Status, c.ApprovedTaskID, c.ReviewedBy, c.ReviewedAt, c.Revision, c.UpdatedAt).
+		SET("approved", param(taskID), param(actorID), jet.NOW(), c.Revision.ADD(jet.Int(1)), jet.NOW()).
+		WHERE(pendingCandidateRevision(candidateID, expectedRevision))
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("mark candidate approved: %w", err)
 	}
@@ -156,8 +173,11 @@ reviewed_at=now(), revision=revision+1, updated_at=now() WHERE id=$3 AND status=
 
 // MarkCandidateRejected завершает кандидата без создания задачи.
 func (r *Postgres) MarkCandidateRejected(ctx context.Context, candidateID, actorID uuid.UUID, expectedRevision int, reason string) error {
-	tag, err := r.query.Exec(ctx, `UPDATE task_candidates SET status='rejected', reviewed_by=$1, reviewed_at=now(),
-rejection_reason=$2, revision=revision+1, updated_at=now() WHERE id=$3 AND status='pending' AND revision=$4`, actorID, reason, candidateID, expectedRevision)
+	c := candidatesTable
+	statement := c.UPDATE(c.Status, c.ReviewedBy, c.ReviewedAt, c.RejectionReason, c.Revision, c.UpdatedAt).
+		SET("rejected", param(actorID), jet.NOW(), reason, c.Revision.ADD(jet.Int(1)), jet.NOW()).
+		WHERE(pendingCandidateRevision(candidateID, expectedRevision))
+	tag, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("mark candidate rejected: %w", err)
 	}
@@ -171,17 +191,23 @@ rejection_reason=$2, revision=revision+1, updated_at=now() WHERE id=$3 AND statu
 // replaceCandidateContent сохраняет дочерние поля кандидата после очистки прежних значений.
 func (r *Postgres) replaceCandidateContent(ctx context.Context, candidate domain.TaskCandidate) error {
 	for position, value := range candidate.Tags {
-		if _, err := r.query.Exec(ctx, `INSERT INTO task_candidate_tags (candidate_id, tag, position) VALUES ($1,$2,$3)`, candidate.ID, value, position); err != nil {
+		statement := candidateTags.INSERT(candidateTags.CandidateID, candidateTags.Tag, candidateTags.Position).
+			VALUES(param(candidate.ID), value, position)
+		if _, err := execStmt(ctx, r.query, statement); err != nil {
 			return fmt.Errorf("insert candidate tag: %w", err)
 		}
 	}
 	for position, value := range candidate.Examples {
-		if _, err := r.query.Exec(ctx, `INSERT INTO task_candidate_examples (id,candidate_id,input,output,explanation,position) VALUES ($1,$2,$3,$4,$5,$6)`, uuid.New(), candidate.ID, value.Input, value.Output, value.Explanation, position); err != nil {
+		statement := candidateExamples.INSERT(candidateExamples.ID, candidateExamples.CandidateID, candidateExamples.Input, candidateExamples.Output, candidateExamples.Explanation, candidateExamples.Position).
+			VALUES(param(uuid.New()), param(candidate.ID), value.Input, param(value.Output), param(value.Explanation), position)
+		if _, err := execStmt(ctx, r.query, statement); err != nil {
 			return fmt.Errorf("insert candidate example: %w", err)
 		}
 	}
 	for position, value := range candidate.Constraints {
-		if _, err := r.query.Exec(ctx, `INSERT INTO task_candidate_constraints (candidate_id,value,position) VALUES ($1,$2,$3)`, candidate.ID, value, position); err != nil {
+		statement := candidateConstraints.INSERT(candidateConstraints.CandidateID, candidateConstraints.Value, candidateConstraints.Position).
+			VALUES(param(candidate.ID), value, position)
+		if _, err := execStmt(ctx, r.query, statement); err != nil {
 			return fmt.Errorf("insert candidate constraint: %w", err)
 		}
 	}
@@ -198,7 +224,10 @@ func (r *Postgres) hydrateCandidateContent(ctx context.Context, candidates map[u
 	for id := range candidates {
 		ids = append(ids, id)
 	}
-	rows, err := r.query.Query(ctx, `SELECT candidate_id,tag FROM task_candidate_tags WHERE candidate_id=ANY($1) ORDER BY candidate_id,position`, ids)
+	statement := candidateTags.SELECT(candidateTags.CandidateID, candidateTags.Tag).
+		WHERE(candidateTags.CandidateID.EQ(jet.ANY(uuidArray(ids)))).
+		ORDER_BY(candidateTags.CandidateID.ASC(), candidateTags.Position.ASC())
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("query candidate tags: %w", err)
 	}
@@ -218,7 +247,10 @@ func (r *Postgres) hydrateCandidateContent(ctx context.Context, candidates map[u
 		return fmt.Errorf("iterate candidate tags: %w", rowsErr)
 	}
 	rows.Close()
-	rows, err = r.query.Query(ctx, `SELECT candidate_id,input,output,explanation FROM task_candidate_examples WHERE candidate_id=ANY($1) ORDER BY candidate_id,position`, ids)
+	statement = candidateExamples.SELECT(candidateExamples.CandidateID, candidateExamples.Input, candidateExamples.Output, candidateExamples.Explanation).
+		WHERE(candidateExamples.CandidateID.EQ(jet.ANY(uuidArray(ids)))).
+		ORDER_BY(candidateExamples.CandidateID.ASC(), candidateExamples.Position.ASC())
+	rows, err = queryRows(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("query candidate examples: %w", err)
 	}
@@ -238,7 +270,10 @@ func (r *Postgres) hydrateCandidateContent(ctx context.Context, candidates map[u
 		return fmt.Errorf("iterate candidate examples: %w", rowsErr)
 	}
 	rows.Close()
-	rows, err = r.query.Query(ctx, `SELECT candidate_id,value FROM task_candidate_constraints WHERE candidate_id=ANY($1) ORDER BY candidate_id,position`, ids)
+	statement = candidateConstraints.SELECT(candidateConstraints.CandidateID, candidateConstraints.Value).
+		WHERE(candidateConstraints.CandidateID.EQ(jet.ANY(uuidArray(ids)))).
+		ORDER_BY(candidateConstraints.CandidateID.ASC(), candidateConstraints.Position.ASC())
+	rows, err = queryRows(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("query candidate constraints: %w", err)
 	}

@@ -3,16 +3,21 @@ package postgresadapter
 import (
 	"context"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
 )
 
 // EditorialCheckPassed учитывает последний запуск именно неизменяемой версии.
 // Task row lock у вызывающего сериализует публикацию с постановкой нового запуска.
 func (r *Postgres) EditorialCheckPassed(ctx context.Context, taskID, versionID uuid.UUID) (bool, error) {
+	cs := codeSubmissions
+	latest := cs.SELECT(cs.Status.EQ(completed).AND(cs.Verdict.EQ(accepted))).
+		WHERE(cs.TaskID.EQ(jet.UUID(taskID)).AND(cs.TaskVersionID.EQ(jet.UUID(versionID))).
+			AND(cs.RunMode.EQ(editorial)).AND(cs.EditorialSequence.IS_NOT_NULL())).
+		ORDER_BY(cs.EditorialSequence.DESC()).LIMIT(1)
+	statement := jet.SELECT(jet.COALESCE(jet.WRAP(latest), jet.Bool(false)))
 	var passed bool
-	err := r.query.QueryRow(ctx, `SELECT COALESCE((SELECT status = 'completed' AND verdict = 'accepted'
- FROM code_submissions WHERE task_id=$1 AND task_version_id=$2 AND run_mode='editorial' AND editorial_sequence IS NOT NULL
- ORDER BY editorial_sequence DESC LIMIT 1), false)`, taskID, versionID).Scan(&passed)
+	err := queryRow(ctx, r.query, statement).Scan(&passed)
 
 	return passed, err
 }

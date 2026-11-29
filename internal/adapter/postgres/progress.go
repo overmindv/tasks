@@ -4,14 +4,19 @@ import (
 	"context"
 	"fmt"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/domain"
 )
+
+var progressVisibility = table.PracticeProgressVisibility.FromSchema("")
 
 // GetProgressVisibility возвращает настройку только из tasks-owned БД.
 func (r *Postgres) GetProgressVisibility(ctx context.Context, userID uuid.UUID) (bool, error) {
 	var public bool
-	err := r.query.QueryRow(ctx, `SELECT COALESCE((SELECT is_public FROM practice_progress_visibility WHERE user_id = $1), false)`, userID).Scan(&public)
+	visibility := progressVisibility.SELECT(progressVisibility.IsPublic).WHERE(progressVisibility.UserID.EQ(jet.UUID(userID)))
+	err := queryRow(ctx, r.query, jet.SELECT(jet.COALESCE(jet.WRAP(visibility), jet.Bool(false)))).Scan(&public)
 	if err != nil {
 		return false, fmt.Errorf("read practice progress visibility: %w", err)
 	}
@@ -20,9 +25,10 @@ func (r *Postgres) GetProgressVisibility(ctx context.Context, userID uuid.UUID) 
 }
 
 func (r *Postgres) SetProgressVisibility(ctx context.Context, userID uuid.UUID, public bool) error {
-	_, err := r.query.Exec(ctx, `
-		INSERT INTO practice_progress_visibility (user_id, is_public) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET is_public = EXCLUDED.is_public, updated_at = now()`, userID, public)
+	p := progressVisibility
+	statement := p.INSERT(p.UserID, p.IsPublic).VALUES(param(userID), public).
+		ON_CONFLICT(p.UserID).DO_UPDATE(jet.SET(p.IsPublic.SET(p.EXCLUDED.IsPublic), p.UpdatedAt.SET(jet.NOW())))
+	_, err := execStmt(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("save practice progress visibility: %w", err)
 	}
@@ -33,16 +39,18 @@ func (r *Postgres) SetProgressVisibility(ctx context.Context, userID uuid.UUID, 
 // VisitGradedAttempts читает всю историю потоково: статистика не зависит от
 // пагинации UI и не держит исходный код, ответы или всю историю в памяти.
 func (r *Postgres) VisitGradedAttempts(ctx context.Context, userID uuid.UUID, visit func(domain.GradedAttempt) error) error {
-	rows, err := r.query.Query(ctx, `
-		SELECT task_id, difficulty, verdict, occurred_at FROM (
-			SELECT s.task_id, tv.difficulty, s.verdict, s.created_at AS occurred_at, s.id AS attempt_id
-			FROM submissions s JOIN task_versions tv ON tv.id = s.task_version_id
-			WHERE s.user_id = $1
-			UNION ALL
-			SELECT cs.task_id, tv.difficulty, cs.verdict, cs.completed_at AS occurred_at, cs.id AS attempt_id
-			FROM code_submissions cs JOIN task_versions tv ON tv.id = cs.task_version_id
-			WHERE cs.user_id = $1 AND cs.status = 'completed' AND cs.run_mode = 'graded'
-		) attempts ORDER BY occurred_at, attempt_id`, userID)
+	s, cs, v := submissions, codeSubmissions, taskVersions
+	user := jet.UUID(userID)
+	choice := jet.SELECT(s.TaskID, v.Difficulty, s.Verdict, s.CreatedAt, s.ID).
+		FROM(s.INNER_JOIN(v, v.ID.EQ(s.TaskVersionID))).WHERE(s.UserID.EQ(user))
+	code := jet.SELECT(cs.TaskID, v.Difficulty, cs.Verdict, cs.CompletedAt, cs.ID).
+		FROM(cs.INNER_JOIN(v, v.ID.EQ(cs.TaskVersionID))).
+		WHERE(cs.UserID.EQ(user).AND(cs.Status.EQ(completed)).AND(cs.RunMode.EQ(graded)))
+	attempts := jet.UNION_ALL(choice, code).AsTable("attempts")
+	statement := jet.SELECT(s.TaskID.From(attempts), v.Difficulty.From(attempts),
+		s.Verdict.From(attempts), s.CreatedAt.From(attempts)).
+		FROM(attempts).ORDER_BY(s.CreatedAt.From(attempts).ASC(), s.ID.From(attempts).ASC())
+	rows, err := queryRows(ctx, r.query, statement)
 	if err != nil {
 		return fmt.Errorf("query practice attempts: %w", err)
 	}
@@ -69,40 +77,36 @@ func (r *Postgres) ListRatedUsers(ctx context.Context, topicIDs *[]uuid.UUID, li
 	if topicIDs != nil && len(*topicIDs) == 0 {
 		return []domain.RatedUser{}, nil
 	}
-	filter := ""
-	args := []any{}
+	s, cs, v, p := submissions, codeSubmissions, taskVersions, progressVisibility
+	acceptedAttempts, firstAccepted := jet.CTE("accepted"), jet.CTE("first_accepted")
+	choice := s.SELECT(s.UserID, s.TaskID, s.TaskVersionID, s.CreatedAt, s.ID).
+		WHERE(s.Verdict.EQ(accepted))
+	code := cs.SELECT(cs.UserID, cs.TaskID, cs.TaskVersionID, cs.CompletedAt, cs.ID).
+		WHERE(cs.Status.EQ(completed).AND(cs.RunMode.EQ(graded)).AND(cs.Verdict.EQ(accepted)))
+	user, task := s.UserID.From(acceptedAttempts), s.TaskID.From(acceptedAttempts)
+	first := jet.SELECT(user, task, s.TaskVersionID.From(acceptedAttempts)).DISTINCT(user, task).
+		FROM(acceptedAttempts).ORDER_BY(user.ASC(), task.ASC(), s.CreatedAt.From(acceptedAttempts).ASC(), s.ID.From(acceptedAttempts).ASC())
+	firstUser := s.UserID.From(firstAccepted)
+	points := jet.CASE(v.Difficulty).
+		WHEN(jet.String("easy")).THEN(jet.Int32(int32(domain.RatingPoints("easy")))).
+		WHEN(jet.String("medium")).THEN(jet.Int32(int32(domain.RatingPoints("medium")))).
+		WHEN(jet.String("hard")).THEN(jet.Int32(int32(domain.RatingPoints("hard")))).
+		ELSE(jet.Int32(0))
+	score := jet.CAST(jet.SUM(jet.IntExp(points))).AS_INTEGER()
+	statement := jet.SELECT(firstUser, jet.CAST(jet.COUNT(jet.STAR)).AS_INTEGER(), score).
+		FROM(firstAccepted.INNER_JOIN(v, v.ID.EQ(s.TaskVersionID.From(firstAccepted))).
+			INNER_JOIN(p, p.UserID.EQ(firstUser).AND(p.IsPublic))).
+		GROUP_BY(firstUser).ORDER_BY(score.DESC(), firstUser.ASC()).OFFSET(int64(offset))
 	if topicIDs != nil {
-		filter = "WHERE tv.topic_id = ANY($1::uuid[])"
-		args = append(args, *topicIDs)
+		statement = statement.WHERE(v.TopicID.EQ(jet.ANY(uuidArray(*topicIDs))))
 	}
-	limitPosition := len(args) + 1
-	args = append(args, limit, offset)
-	query := fmt.Sprintf(`
-		WITH accepted AS (
-			SELECT s.user_id, s.task_id, s.task_version_id, s.created_at AS occurred_at, s.id AS attempt_id
-			FROM submissions s WHERE s.verdict = 'accepted'
-			UNION ALL
-			SELECT cs.user_id, cs.task_id, cs.task_version_id, cs.completed_at AS occurred_at, cs.id AS attempt_id
-			FROM code_submissions cs WHERE cs.status = 'completed' AND cs.run_mode = 'graded' AND cs.verdict = 'accepted'
-		), first_accepted AS (
-			SELECT DISTINCT ON (user_id, task_id) user_id, task_id, task_version_id
-			FROM accepted ORDER BY user_id, task_id, occurred_at, attempt_id
-		)
-		SELECT first_accepted.user_id, COUNT(*)::int AS solved_tasks,
-			SUM(CASE tv.difficulty WHEN 'easy' THEN %d WHEN 'medium' THEN %d WHEN 'hard' THEN %d ELSE 0 END)::int AS score
-		FROM first_accepted
-		JOIN task_versions tv ON tv.id = first_accepted.task_version_id
-		JOIN practice_progress_visibility visibility ON visibility.user_id = first_accepted.user_id AND visibility.is_public
-		%s
-		GROUP BY first_accepted.user_id
-		ORDER BY score DESC, first_accepted.user_id
-		LIMIT $%d OFFSET $%d`, domain.RatingPoints("easy"), domain.RatingPoints("medium"), domain.RatingPoints("hard"), filter, limitPosition, limitPosition+1)
-	rows, err := r.query.Query(ctx, query, args...)
+	query := jet.WITH(acceptedAttempts.AS(jet.UNION_ALL(choice, code)), firstAccepted.AS(first))(fetchLimit(statement, limit))
+	rows, err := queryRows(ctx, r.query, query)
 	if err != nil {
 		return nil, fmt.Errorf("query practice rating: %w", err)
 	}
 	defer rows.Close()
-	items := make([]domain.RatedUser, 0, limit)
+	items := make([]domain.RatedUser, 0, max(limit, 0))
 	for rows.Next() {
 		var userID uuid.UUID
 		var item domain.RatedUser
