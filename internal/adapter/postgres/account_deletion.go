@@ -3,10 +3,31 @@ package postgresadapter
 import (
 	"context"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/domain"
 )
+
+var (
+	privacyTombstones = table.TaskPrivacyTombstones.FromSchema("")
+	privacySync       = table.TaskPrivacySync.FromSchema("")
+	journalClock      = table.OutcomeJournalClock.FromSchema("")
+	outcomeJournal    = table.OutcomeJournal.FromSchema("")
+	retiredAggregates = table.OutcomeRetiredAggregates.FromSchema("")
+	replayAudit       = table.CodeSubmissionReplayAudit.FromSchema("")
+)
+
+func lockPrivacyActor(user jet.StringExpression) jet.SelectStatement {
+	key := jet.String("tasks-user:").CONCAT(jet.CAST(user).AS_TEXT())
+	return advisoryLock(hashedLockKey(key))
+}
+
+func incrementPrivacyEpoch() jet.Statement {
+	c := journalClock
+	return c.UPDATE(c.PrivacyEpoch).SET(c.PrivacyEpoch.ADD(jet.Int(1))).WHERE(c.Singleton)
+}
 
 // ApplyAccountDeletion обрабатывает ограниченный срез одного запроса под actor lock.
 func (r *Postgres) ApplyAccountDeletion(ctx context.Context, event domain.AccountDeletion, batch int) (bool, error) {
@@ -18,51 +39,44 @@ func (r *Postgres) ApplyAccountDeletion(ctx context.Context, event domain.Accoun
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('tasks-user:'||$1::uuid::text,0))`, event.UserID); err != nil {
+	user := jet.UUID(event.UserID)
+	if _, err = execStmt(ctx, tx, lockPrivacyActor(user)); err != nil {
 		return false, err
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO task_privacy_tombstones(user_id,event_id,version) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, event.UserID, event.EventID, event.Version)
+	t := privacyTombstones
+	tombstone := t.INSERT(t.UserID, t.EventID, t.Version).
+		VALUES(user, jet.UUID(event.EventID), event.Version).ON_CONFLICT().DO_NOTHING()
+	tag, err := execStmt(ctx, tx, tombstone)
 	if err != nil {
 		return false, err
 	}
 	if tag.RowsAffected() > 0 {
-		if _, err = tx.Exec(ctx, `UPDATE outcome_journal_clock SET privacy_epoch=privacy_epoch+1 WHERE singleton`); err != nil {
+		if _, err = execStmt(ctx, tx, incrementPrivacyEpoch()); err != nil {
 			return false, err
 		}
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM practice_progress_visibility WHERE user_id=$1`, event.UserID); err != nil {
+	p := progressVisibility
+	if _, err = execStmt(ctx, tx, p.DELETE().WHERE(p.UserID.EQ(user))); err != nil {
 		return false, err
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM task_export_snapshots WHERE id IN(SELECT id FROM task_export_snapshots WHERE user_id=$1 ORDER BY id LIMIT $2)`, event.UserID, 10); err != nil {
+	s := exportSnapshots
+	snapshots := s.SELECT(s.ID).WHERE(s.UserID.EQ(user)).ORDER_BY(s.ID.ASC()).LIMIT(10)
+	if _, err = execStmt(ctx, tx, s.DELETE().WHERE(s.ID.IN(snapshots))); err != nil {
 		return false, err
 	}
-	if err = eraseLearnerRows(ctx, tx, event.UserID, batch); err != nil {
+	if err = eraseLearnerRows(ctx, tx, user, batch); err != nil {
 		return false, err
 	}
-	for _, query := range []string{
-		`UPDATE tasks SET updated_by='00000000-0000-0000-0000-000000000000' WHERE id IN(SELECT id FROM tasks WHERE updated_by=$1 ORDER BY id LIMIT $2)`,
-		`UPDATE tasks SET created_by='00000000-0000-0000-0000-000000000000' WHERE id IN(SELECT id FROM tasks WHERE created_by=$1 ORDER BY id LIMIT $2)`,
-		`UPDATE task_versions SET created_by='00000000-0000-0000-0000-000000000000' WHERE id IN(SELECT id FROM task_versions WHERE created_by=$1 ORDER BY id LIMIT $2)`,
-		`UPDATE task_candidates SET reviewed_by=NULL WHERE id IN(SELECT id FROM task_candidates WHERE reviewed_by=$1 ORDER BY id LIMIT $2)`,
-		`UPDATE code_submission_replay_audit SET actor_id='00000000-0000-0000-0000-000000000000' WHERE id IN(SELECT id FROM code_submission_replay_audit WHERE actor_id=$1 ORDER BY id LIMIT $2)`,
-		`DELETE FROM learning_outcome_outbox WHERE id IN(SELECT id FROM learning_outcome_outbox WHERE payload->'payload'->>'learner_id'=$1::uuid::text ORDER BY id LIMIT $2)`,
-	} {
-		if _, err = tx.Exec(ctx, query, event.UserID, batch); err != nil {
-			return false, err
-		}
+	if err = eraseActorReferences(ctx, tx, user, batch); err != nil {
+		return false, err
 	}
 	var remaining bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM submissions WHERE user_id=$1) OR EXISTS(SELECT 1 FROM code_submissions WHERE user_id=$1)
- OR EXISTS(SELECT 1 FROM outcome_journal WHERE learner_id=$1) OR EXISTS(SELECT 1 FROM tasks WHERE created_by=$1)
- OR EXISTS(SELECT 1 FROM tasks WHERE updated_by=$1) OR EXISTS(SELECT 1 FROM task_versions WHERE created_by=$1) OR EXISTS(SELECT 1 FROM task_candidates WHERE reviewed_by=$1)
- OR EXISTS(SELECT 1 FROM code_submission_replay_audit WHERE actor_id=$1)
- OR EXISTS(SELECT 1 FROM learning_outcome_outbox WHERE payload->'payload'->>'learner_id'=$1::uuid::text)
- OR EXISTS(SELECT 1 FROM task_export_snapshots WHERE user_id=$1)`, event.UserID).Scan(&remaining)
-	if err != nil {
+	if err = queryRow(ctx, tx, remainingAccountData(user)).Scan(&remaining); err != nil {
 		return false, err
 	}
 	if !remaining {
-		if _, err = tx.Exec(ctx, `UPDATE task_privacy_tombstones SET completed=true WHERE user_id=$1`, event.UserID); err != nil {
+		done := t.UPDATE(t.Completed).SET(true).WHERE(t.UserID.EQ(user))
+		if _, err = execStmt(ctx, tx, done); err != nil {
 			return false, err
 		}
 	}
@@ -70,53 +84,142 @@ func (r *Postgres) ApplyAccountDeletion(ctx context.Context, event domain.Accoun
 	return !remaining, tx.Commit(ctx)
 }
 
-func eraseLearnerRows(ctx context.Context, tx pgx.Tx, userID uuid.UUID, batch int) error {
-	var codeIDs, choiceIDs []uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id),'{}'::uuid[]) FROM(SELECT id FROM code_submissions WHERE user_id=$1 ORDER BY id LIMIT $2 FOR UPDATE) p`, userID, batch).Scan(&codeIDs)
-	if err != nil {
-		return err
-	}
-	err = tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id),'{}'::uuid[]) FROM(SELECT id FROM submissions WHERE user_id=$1 ORDER BY id LIMIT $2 FOR UPDATE) p`, userID, batch).Scan(&choiceIDs)
-	if err != nil {
-		return err
-	}
-	all := append(append([]uuid.UUID{}, codeIDs...), choiceIDs...)
-	if _, err = tx.Exec(ctx, `INSERT INTO outcome_retired_aggregates(aggregate_id) SELECT unnest($1::uuid[]) ON CONFLICT DO NOTHING`, all); err != nil {
-		return err
-	}
-	for _, query := range []string{
-		`DELETE FROM code_submission_outbox WHERE aggregate_id=ANY($1::uuid[])`,
-		// Сохраняем независимую editorial-проверку общего материала без actor/source/output.
-		`UPDATE code_submissions SET user_id='00000000-0000-0000-0000-000000000000',source_code=NULL,source_file_name='removed',
- request_hash=repeat('0',64),idempotency_key=gen_random_uuid(),compilation_result=NULL,execution_result=NULL,test_results='[]',error_code=NULL,error_message=NULL,
- verdict=CASE WHEN status='queued' THEN 'cancelled' ELSE verdict END,status='completed',completed_at=COALESCE(completed_at,clock_timestamp())
- WHERE id=ANY($1::uuid[]) AND run_mode='editorial'`,
-		`DELETE FROM code_submissions WHERE id=ANY($1::uuid[]) AND run_mode<>'editorial'`,
+func eraseActorReferences(ctx context.Context, tx pgx.Tx, user jet.StringExpression, batch int) error {
+	c, a, o := candidatesTable, replayAudit, outcomeOutbox
+	anonymous := jet.UUID(uuid.Nil)
+	for _, statement := range []jet.Statement{
+		tasks.UPDATE(tasks.UpdatedBy).SET(anonymous).WHERE(tasks.ID.IN(
+			actorRows(tasks, tasks.ID, tasks.UpdatedBy, user, batch))),
+		tasks.UPDATE(tasks.CreatedBy).SET(anonymous).WHERE(tasks.ID.IN(
+			actorRows(tasks, tasks.ID, tasks.CreatedBy, user, batch))),
+		taskVersions.UPDATE(taskVersions.CreatedBy).SET(anonymous).WHERE(taskVersions.ID.IN(
+			actorRows(taskVersions, taskVersions.ID, taskVersions.CreatedBy, user, batch))),
+		c.UPDATE(c.ReviewedBy).SET(jet.NULL).WHERE(c.ID.IN(actorRows(c, c.ID, c.ReviewedBy, user, batch))),
+		a.UPDATE(a.ActorID).SET(anonymous).WHERE(a.ID.IN(actorRows(a, a.ID, a.ActorID, user, batch))),
+		o.DELETE().WHERE(o.ID.IN(o.SELECT(o.ID).WHERE(isOutcomeLearner(user)).ORDER_BY(o.ID.ASC()).LIMIT(int64(batch)))),
 	} {
-		if _, err = tx.Exec(ctx, query, codeIDs); err != nil {
+		if _, err := execStmt(ctx, tx, statement); err != nil {
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM submission_answers WHERE submission_id=ANY($1::uuid[])`, choiceIDs); err != nil {
+
+	return nil
+}
+
+func actorRows(relation jet.Table, id, actor jet.ColumnString, user jet.StringExpression, batch int) jet.SelectStatement {
+	return relation.SELECT(id).WHERE(actor.EQ(user)).ORDER_BY(id.ASC()).LIMIT(int64(batch))
+}
+
+func isOutcomeLearner(user jet.StringExpression) jet.BoolExpression {
+	// Ключи зафиксированы в выражении частичного индекса privacy learner.
+	body := jet.BinaryOperator(outcomeOutbox.Payload, jet.RawString("'payload'"), "->")
+	learner := jet.StringExp(jet.BinaryOperator(body, jet.RawString("'learner_id'"), "->>"))
+	return learner.EQ(jet.CAST(user).AS_TEXT()).AND(outcomeOutbox.Payload.IS_NOT_NULL())
+}
+
+func remainingAccountData(user jet.StringExpression) jet.Statement {
+	one := jet.Int32(1)
+	cs, j, c, a, o, s := codeSubmissions, outcomeJournal, candidatesTable, replayAudit, outcomeOutbox, exportSnapshots
+
+	return jet.SELECT(
+		jet.EXISTS(submissions.SELECT(one).WHERE(submissions.UserID.EQ(user))).
+			OR(jet.EXISTS(cs.SELECT(one).WHERE(cs.UserID.EQ(user)))).
+			OR(jet.EXISTS(j.SELECT(one).WHERE(j.LearnerID.EQ(user)))).
+			OR(jet.EXISTS(tasks.SELECT(one).WHERE(tasks.CreatedBy.EQ(user)))).
+			OR(jet.EXISTS(tasks.SELECT(one).WHERE(tasks.UpdatedBy.EQ(user)))).
+			OR(jet.EXISTS(taskVersions.SELECT(one).WHERE(taskVersions.CreatedBy.EQ(user)))).
+			OR(jet.EXISTS(c.SELECT(one).WHERE(c.ReviewedBy.EQ(user)))).
+			OR(jet.EXISTS(a.SELECT(one).WHERE(a.ActorID.EQ(user)))).
+			OR(jet.EXISTS(o.SELECT(one).WHERE(isOutcomeLearner(user)))).
+			OR(jet.EXISTS(s.SELECT(one).WHERE(s.UserID.EQ(user)))),
+	)
+}
+
+func eraseLearnerRows(ctx context.Context, tx pgx.Tx, user jet.StringExpression, batch int) error {
+	cs, s, j := codeSubmissions, submissions, outcomeJournal
+	codeIDs, err := collectUUIDs(ctx, tx, actorRows(cs, cs.ID, cs.UserID, user, batch).FOR(jet.UPDATE()))
+	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM submissions WHERE id=ANY($1::uuid[])`, choiceIDs); err != nil {
+	choiceIDs, err := collectUUIDs(ctx, tx, actorRows(s, s.ID, s.UserID, user, batch).FOR(jet.UPDATE()))
+	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `WITH removed AS(DELETE FROM outcome_journal WHERE position IN(SELECT position FROM outcome_journal WHERE learner_id=$1 ORDER BY position LIMIT $2) RETURNING aggregate_id)
- INSERT INTO outcome_retired_aggregates(aggregate_id) SELECT DISTINCT aggregate_id FROM removed ON CONFLICT DO NOTHING`, userID, batch)
+	if _, err = execStmt(ctx, tx, retireAggregates(codeIDs, choiceIDs)); err != nil {
+		return err
+	}
+	code := cs.ID.EQ(jet.ANY(uuidArray(codeIDs)))
+	choice := jet.ANY(uuidArray(choiceIDs))
+	// Сохраняем независимую editorial-проверку общего материала без actor/source/output.
+	anonymize := cs.UPDATE(cs.UserID, cs.SourceCode, cs.SourceFileName, cs.RequestHash, cs.IdempotencyKey,
+		cs.CompilationResult, cs.ExecutionResult, cs.TestResults, cs.ErrorCode, cs.ErrorMessage,
+		cs.Verdict, cs.Status, cs.CompletedAt).
+		SET(jet.UUID(uuid.Nil), jet.NULL, "removed", jet.Func("repeat", jet.Text("0"), jet.Int32(64)),
+			jet.Func("gen_random_uuid"), jet.NULL, jet.NULL, jsonbParam("[]"), jet.NULL, jet.NULL,
+			verdictAfterRawExpiry(), completed, jet.COALESCE(cs.CompletedAt, clockTimestamp())).
+		WHERE(code.AND(cs.RunMode.EQ(editorial)))
+	for _, statement := range []jet.Statement{
+		deleteExecutionOutbox(codeIDs),
+		anonymize,
+		cs.DELETE().WHERE(code.AND(cs.RunMode.NOT_EQ(editorial))),
+		submissionAnswers.DELETE().WHERE(submissionAnswers.SubmissionID.EQ(choice)),
+		s.DELETE().WHERE(s.ID.EQ(choice)),
+	} {
+		if _, err = execStmt(ctx, tx, statement); err != nil {
+			return err
+		}
+	}
+	page := j.SELECT(j.Position).WHERE(j.LearnerID.EQ(user)).ORDER_BY(j.Position.ASC()).LIMIT(int64(batch))
+	removed := jet.CTE("removed")
+	deleteJournal := j.DELETE().WHERE(j.Position.IN(page)).RETURNING(j.AggregateID)
+	aggregate := j.AggregateID.From(removed)
+	recordRetired := retiredAggregates.INSERT(retiredAggregates.AggregateID).
+		QUERY(jet.SELECT(aggregate).DISTINCT().FROM(removed)).ON_CONFLICT().DO_NOTHING()
+	_, err = execStmt(ctx, tx, jet.WITH(removed.AS(deleteJournal))(recordRetired))
 
 	return err
 }
 
+func collectUUIDs(ctx context.Context, tx pgx.Tx, statement jet.Statement) ([]uuid.UUID, error) {
+	rows, err := queryRows(ctx, tx, statement)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+func deleteExecutionOutbox(aggregates []uuid.UUID) jet.Statement {
+	o := executionOutbox
+
+	return o.DELETE().WHERE(o.AggregateID.EQ(jet.ANY(uuidArray(aggregates))))
+}
+
+func retireAggregates(codeIDs, choiceIDs []uuid.UUID) jet.Statement {
+	ids := append(append([]uuid.UUID{}, codeIDs...), choiceIDs...)
+
+	return retiredAggregates.INSERT(retiredAggregates.AggregateID).
+		QUERY(jet.SELECT(jet.Func("unnest", uuidArray(ids)))).ON_CONFLICT().DO_NOTHING()
+}
+
+func verdictAfterRawExpiry() jet.Expression {
+	cs := codeSubmissions
+
+	return jet.CASE().WHEN(cs.Status.EQ(queued)).THEN(jet.Text("cancelled")).ELSE(cs.Verdict)
+}
+
 func (r *Postgres) PrivacyPosition(ctx context.Context) (int64, error) {
 	var position int64
-	err := r.query.QueryRow(ctx, `SELECT position FROM task_privacy_sync WHERE singleton`).Scan(&position)
+	statement := privacySync.SELECT(privacySync.Position).WHERE(privacySync.Singleton)
+	err := queryRow(ctx, r.query, statement).Scan(&position)
 
 	return position, err
 }
+
 func (r *Postgres) AdvancePrivacyPosition(ctx context.Context, position int64) error {
-	_, err := r.query.Exec(ctx, `UPDATE task_privacy_sync SET position=GREATEST(position,$1) WHERE singleton`, position)
+	p := privacySync
+	statement := p.UPDATE(p.Position).SET(jet.GREATEST(p.Position, jet.Int64(position))).WHERE(p.Singleton)
+	_, err := execStmt(ctx, r.query, statement)
 
 	return err
 }

@@ -5,12 +5,19 @@ import (
 	"encoding/json"
 	"strconv"
 
+	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 	"github.com/overmindv/tasks/internal/domain"
 )
 
 const exportPageBytes = 2 << 20
+
+var (
+	exportSnapshots = table.TaskExportSnapshots.FromSchema("")
+	exportRecords   = table.TaskExportRecords.FromSchema("")
+)
 
 func (r *Postgres) AccountExport(ctx context.Context, userID uuid.UUID, cursor, watermark string, limit int) (domain.AccountExportPage, error) {
 	result := domain.AccountExportPage{UserID: userID, Records: []domain.AccountExportRecord{}}
@@ -39,9 +46,14 @@ func (r *Postgres) AccountExport(ctx context.Context, userID uuid.UUID, cursor, 
 		return result, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	s, c := exportSnapshots, journalClock
+	user := jet.UUID(userID)
+	current := jet.SELECT(jet.Int32(1)).
+		FROM(s.INNER_JOIN(c, c.Singleton.AND(c.PrivacyEpoch.EQ(s.PrivacyEpoch)))).
+		WHERE(s.ID.EQ(jet.UUID(snapshot)).AND(s.UserID.EQ(user)).
+			AND(s.ExpiresAt.GT(clockTimestamp())).AND(jet.NOT(tombstoneExists(user))))
 	var valid bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM task_export_snapshots s JOIN outcome_journal_clock c ON c.singleton AND c.privacy_epoch=s.privacy_epoch
- WHERE s.id=$1 AND s.user_id=$2 AND s.expires_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM task_privacy_tombstones WHERE user_id=$2))`, snapshot, userID).Scan(&valid)
+	err = queryRow(ctx, tx, jet.SELECT(jet.EXISTS(current))).Scan(&valid)
 	if err != nil {
 		return result, err
 	}
@@ -49,7 +61,11 @@ func (r *Postgres) AccountExport(ctx context.Context, userID uuid.UUID, cursor, 
 		return result, domain.ErrOutcomeSnapshot
 	}
 	result.Watermark = snapshot.String()
-	rows, err := tx.Query(ctx, `SELECT position,record FROM task_export_records WHERE snapshot_id=$1 AND position>$2 ORDER BY position LIMIT $3`, snapshot, after, limit+1)
+	records := exportRecords
+	page := records.SELECT(records.Position, records.Record).
+		WHERE(records.SnapshotID.EQ(jet.UUID(snapshot)).AND(records.Position.GT(jet.Int64(after)))).
+		ORDER_BY(records.Position.ASC()).LIMIT(int64(limit + 1))
+	rows, err := queryRows(ctx, tx, page)
 	if err != nil {
 		return result, err
 	}
@@ -104,33 +120,30 @@ func (r *Postgres) makeAccountExport(ctx context.Context, userID uuid.UUID) (uui
 		return uuid.Nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('tasks-user:'||$1::uuid::text,0))`, userID); err != nil {
+	user := jet.UUID(userID)
+	if _, err = execStmt(ctx, tx, lockPrivacyActor(user)); err != nil {
 		return uuid.Nil, err
 	}
 	var deleted bool
 	var epoch int64
-	if err = tx.QueryRow(ctx, `SELECT privacy_epoch,EXISTS(SELECT 1 FROM task_privacy_tombstones WHERE user_id=$1) FROM outcome_journal_clock WHERE singleton`, userID).Scan(&epoch, &deleted); err != nil {
+	c, s := journalClock, exportSnapshots
+	state := c.SELECT(c.PrivacyEpoch, tombstoneExists(user)).WHERE(c.Singleton)
+	if err = queryRow(ctx, tx, state).Scan(&epoch, &deleted); err != nil {
 		return uuid.Nil, err
 	}
 	if deleted {
 		return uuid.Nil, domain.ErrOutcomeSnapshot
 	}
 	var active int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM task_export_snapshots WHERE user_id=$1`, userID).Scan(&active); err != nil {
+	count := s.SELECT(jet.COUNT(jet.STAR)).WHERE(s.UserID.EQ(user))
+	if err = queryRow(ctx, tx, count).Scan(&active); err != nil {
 		return uuid.Nil, err
 	}
 	if active >= 5 {
 		return uuid.Nil, domain.ErrOutcomeSnapshot
 	}
 	// Фиксированный snapshot не меняется при позднем grading или редактировании материала.
-	rows, err := tx.Query(ctx, `SELECT jsonb_build_object('user_id',$1::uuid,'id',id,'kind',kind,'occurred_at',at,'resource_id',resource,'title',title,'text',body,'result',result)
- FROM (
- SELECT id,'submission' AS kind,created_at AS at,task_id AS resource,'' AS title,COALESCE(source_code,'') AS body,COALESCE(verdict,status) AS result FROM code_submissions WHERE user_id=$1
- UNION ALL SELECT s.id,'attempt',s.created_at,s.task_id,'',COALESCE((SELECT string_agg(option_id::text,',' ORDER BY option_id) FROM submission_answers WHERE submission_id=s.id),''),s.verdict FROM submissions s WHERE s.user_id=$1
- UNION ALL SELECT id,'task_revision',created_at,task_id,title,statement,'version:'||version_number::text FROM task_versions WHERE created_by=$1
- UNION ALL SELECT id,'task_review',created_at,COALESCE(approved_task_id,id),'','',status FROM task_candidates WHERE reviewed_by=$1
- UNION ALL SELECT id,'task_review',created_at,submission_id,'','','execution_replay' FROM code_submission_replay_audit WHERE actor_id=$1
- ) own ORDER BY kind,id LIMIT 10001`, userID)
+	rows, err := queryRows(ctx, tx, selectAccountExport(user))
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -157,10 +170,13 @@ func (r *Postgres) makeAccountExport(ctx context.Context, userID uuid.UUID) (uui
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO task_export_snapshots(id,user_id,privacy_epoch) VALUES($1,$2,$3)`, snapshot, userID, epoch); err != nil {
+	insert := s.INSERT(s.ID, s.UserID, s.PrivacyEpoch).VALUES(param(snapshot), user, epoch)
+	if _, err = execStmt(ctx, tx, insert); err != nil {
 		return uuid.Nil, err
 	}
-	if _, err = tx.CopyFrom(ctx, pgx.Identifier{"task_export_records"}, []string{"snapshot_id", "position", "record"}, pgx.CopyFromRows(records)); err != nil {
+	e := exportRecords
+	columns := []string{e.SnapshotID.Name(), e.Position.Name(), e.Record.Name()}
+	if _, err = tx.CopyFrom(ctx, pgx.Identifier{e.TableName()}, columns, pgx.CopyFromRows(records)); err != nil {
 		return uuid.Nil, err
 	}
 
@@ -168,7 +184,44 @@ func (r *Postgres) makeAccountExport(ctx context.Context, userID uuid.UUID) (uui
 }
 
 func (r *Postgres) ExpireAccountExports(ctx context.Context) error {
-	_, err := r.query.Exec(ctx, `DELETE FROM task_export_snapshots WHERE id IN(SELECT s.id FROM task_export_snapshots s JOIN outcome_journal_clock c ON c.singleton WHERE s.expires_at<=clock_timestamp() OR s.privacy_epoch<>c.privacy_epoch ORDER BY s.id LIMIT 10)`)
+	s, c := exportSnapshots, journalClock
+	stale := jet.SELECT(s.ID).FROM(s.INNER_JOIN(c, c.Singleton)).
+		WHERE(s.ExpiresAt.LT_EQ(clockTimestamp()).OR(s.PrivacyEpoch.NOT_EQ(c.PrivacyEpoch))).
+		ORDER_BY(s.ID.ASC()).LIMIT(10)
+	_, err := execStmt(ctx, r.query, s.DELETE().WHERE(s.ID.IN(stale)))
 
 	return err
+}
+
+func selectAccountExport(user jet.StringExpression) jet.SelectStatement {
+	cs, s, v, c, a := codeSubmissions, submissions, taskVersions, candidatesTable, replayAudit
+	kind, title := jet.StringColumn("kind"), jet.StringColumn("title")
+	body, result := jet.StringColumn("body"), jet.StringColumn("result")
+	empty := jet.Text("")
+	code := cs.SELECT(cs.ID, jet.Text("submission").AS(kind.Name()), cs.CreatedAt, cs.TaskID,
+		empty.AS(title.Name()), jet.COALESCE(cs.SourceCode, empty).AS(body.Name()),
+		jet.COALESCE(cs.Verdict, cs.Status).AS(result.Name())).
+		WHERE(cs.UserID.EQ(user))
+	answers := submissionAnswers
+	// Jet не описывает ORDER BY внутри аргументов обычного агрегата PostgreSQL.
+	orderedSeparator := jet.CustomExpression(jet.Text(","), jet.Token("ORDER BY"), answers.OptionID)
+	selected := answers.SELECT(jet.Func("string_agg", jet.CAST(answers.OptionID).AS_TEXT(), orderedSeparator)).
+		WHERE(answers.SubmissionID.EQ(s.ID))
+	choice := s.SELECT(s.ID, jet.Text("attempt"), s.CreatedAt, s.TaskID, empty,
+		jet.COALESCE(jet.WRAP(selected), empty), s.Verdict).WHERE(s.UserID.EQ(user))
+	version := jet.Text("version:").CONCAT(jet.CAST(v.VersionNumber).AS_TEXT())
+	authored := v.SELECT(v.ID, jet.Text("task_revision"), v.CreatedAt, v.TaskID, v.Title, v.Statement, version).
+		WHERE(v.CreatedBy.EQ(user))
+	review := c.SELECT(c.ID, jet.Text("task_review"), c.CreatedAt, jet.COALESCE(c.ApprovedTaskID, c.ID),
+		empty, empty, c.Status).WHERE(c.ReviewedBy.EQ(user))
+	replay := a.SELECT(a.ID, jet.Text("task_review"), a.CreatedAt, a.SubmissionID, empty, empty, jet.Text("execution_replay")).
+		WHERE(a.ActorID.EQ(user))
+	own := jet.UNION_ALL(code, choice, authored, review, replay).AsTable("own")
+	// Явный text для ключей нужен полиморфному jsonb_build_object.
+	record := jet.Func("jsonb_build_object",
+		jet.Text("user_id"), user, jet.Text("id"), cs.ID.From(own), jet.Text("kind"), kind.From(own),
+		jet.Text("occurred_at"), cs.CreatedAt.From(own), jet.Text("resource_id"), cs.TaskID.From(own),
+		jet.Text("title"), title.From(own), jet.Text("text"), body.From(own), jet.Text("result"), result.From(own))
+
+	return jet.SELECT(record).FROM(own).ORDER_BY(kind.From(own).ASC(), cs.ID.From(own).ASC()).LIMIT(10001)
 }

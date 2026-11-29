@@ -7,7 +7,6 @@ import (
 
 	jet "github.com/go-jet/jet/v2/postgres"
 	"github.com/google/uuid"
-	"github.com/overmindv/tasks/internal/adapter/postgres/generated/table"
 )
 
 // ReplayCodeSubmission выполняется в транзакции вместе с admission и новым outbox.
@@ -28,7 +27,7 @@ func (r *Postgres) ReplayCodeSubmission(ctx context.Context, id, expected, next,
 			jet.NULL, jet.NULL, jet.NULL, param(at)).
 		FROM(previous).WHERE(cs.ID.EQ(cs.ID.From(previous)).AND(jet.UUID(next).NOT_EQ(jet.UUID(expected)))).
 		RETURNING(cs.ID, cs.ExecutionID.From(previous), cs.Attempts.From(previous))
-	audit := table.CodeSubmissionReplayAudit.FromSchema("")
+	audit := replayAudit
 	writeAudit := audit.INSERT(audit.SubmissionID, audit.PreviousExecutionID, audit.NextExecutionID, audit.ActorID,
 		audit.PreviousAttempts, audit.CreatedAt).
 		QUERY(jet.SELECT(cs.ID.From(changed), cs.ExecutionID.From(changed), jet.UUID(next), jet.UUID(actor),
