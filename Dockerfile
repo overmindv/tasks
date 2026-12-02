@@ -18,7 +18,8 @@ RUN --mount=type=cache,id=overmindv-gomod,target=/go/pkg/mod \
 
 FROM alpine:3.23
 
-RUN apk add --no-cache ca-certificates wget \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates wget 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
     && addgroup -S tasks \
     && adduser -S tasks -G tasks
 WORKDIR /app
