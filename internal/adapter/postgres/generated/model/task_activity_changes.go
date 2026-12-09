@@ -13,14 +13,15 @@ import (
 )
 
 type TaskActivityChanges struct {
-	Revision      int64 `sql:"primary_key"`
-	EventID       uuid.UUID
-	OccurredAt    time.Time
-	TaskID        uuid.UUID
-	TaskVersionID *uuid.UUID
-	EventType     string
-	Title         *string
-	TopicID       *uuid.UUID
-	TaskType      *string
-	Difficulty    *string
+	Revision          int64 `sql:"primary_key"`
+	EventID           uuid.UUID
+	OccurredAt        time.Time
+	TaskID            uuid.UUID
+	TaskVersionID     *uuid.UUID
+	EventType         string
+	Title             *string
+	TopicID           *uuid.UUID
+	TaskType          *string
+	Difficulty        *string
+	IdentityConfirmed bool
 }
