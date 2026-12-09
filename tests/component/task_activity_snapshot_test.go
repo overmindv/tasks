@@ -4,9 +4,12 @@ package component
 
 import (
 	"context"
+	"encoding/json"
+
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -245,4 +248,67 @@ func findActivityChange(t *testing.T, changes []domain.TaskActivityChange, taskI
 	t.Fatalf("запись %s для задачи %s не найдена", eventType, taskID)
 
 	return domain.TaskActivityChange{}
+}
+
+func TestTaskActivityJournalMatchesKafkaOutbox(t *testing.T) {
+	ctx := context.Background()
+	pool, store := activityStore(t, ctx)
+	before := store.Watermark(t, ctx)
+	taskID, _ := insertActivityTask(t, ctx, pool, "Общий идентификатор")
+	var publishIDs [2]uuid.UUID
+	for attempt := range 2 {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if _, err := tx.Exec(ctx, "UPDATE tasks SET status='published' WHERE id=$1", taskID); err != nil {
+			t.Fatal(err)
+		}
+		event := domain.TaskPublishedEvent{
+			EventID: uuid.New(), EventType: domain.TaskActivityPublished, TaskID: taskID.String(),
+			OccurredAt: time.Now().UTC(), Title: "Общий идентификатор", TaskType: "single_choice", Difficulty: "easy",
+		}
+		publishIDs[attempt] = event.EventID
+		payload, err := json.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO outbox (id, topic, message_key, message_value) VALUES ($1,$2,$3,$4)",
+			event.EventID, domain.TaskActivityTopic, event.TaskID, payload); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if attempt == 0 {
+			archiveActivityTask(t, ctx, pool, taskID)
+		}
+	}
+
+	changes := readActivityChanges(t, ctx, store, before, store.Watermark(t, ctx))
+	if len(changes) != 3 || changes[0].EventType != domain.TaskActivityPublished ||
+		changes[1].EventType != domain.TaskActivityUnpublished || changes[2].EventType != domain.TaskActivityPublished {
+		t.Fatalf("неожиданный порядок журнала: %+v", changes)
+	}
+	if changes[0].EventID != publishIDs[0] || changes[2].EventID != publishIDs[1] {
+		t.Fatal("журнал не сохранил исходные ID обеих публикаций")
+	}
+	for _, change := range changes {
+		if !change.IdentityConfirmed {
+			t.Fatalf("запись %d не подтверждена", change.Revision)
+		}
+		var payload []byte
+		if err := pool.QueryRow(ctx, "SELECT message_value FROM outbox WHERE id=$1 AND topic=$2 AND message_key=$3",
+			change.EventID, domain.TaskActivityTopic, taskID.String()).Scan(&payload); err != nil {
+			t.Fatalf("нет события outbox для записи %d: %v", change.Revision, err)
+		}
+		var event domain.TaskPublishedEvent
+		if err := json.Unmarshal(payload, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.EventID != change.EventID || event.EventType != change.EventType || !event.OccurredAt.Equal(change.OccurredAt) {
+			t.Fatalf("журнал и событие outbox различаются на ревизии %d", change.Revision)
+		}
+	}
 }

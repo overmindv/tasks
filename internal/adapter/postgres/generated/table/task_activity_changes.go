@@ -17,16 +17,17 @@ type taskActivityChangesTable struct {
 	postgres.Table
 
 	// Columns
-	Revision      postgres.ColumnInteger
-	EventID       postgres.ColumnString
-	OccurredAt    postgres.ColumnTimestampz
-	TaskID        postgres.ColumnString
-	TaskVersionID postgres.ColumnString
-	EventType     postgres.ColumnString
-	Title         postgres.ColumnString
-	TopicID       postgres.ColumnString
-	TaskType      postgres.ColumnString
-	Difficulty    postgres.ColumnString
+	Revision          postgres.ColumnInteger
+	EventID           postgres.ColumnString
+	OccurredAt        postgres.ColumnTimestampz
+	TaskID            postgres.ColumnString
+	TaskVersionID     postgres.ColumnString
+	EventType         postgres.ColumnString
+	Title             postgres.ColumnString
+	TopicID           postgres.ColumnString
+	TaskType          postgres.ColumnString
+	Difficulty        postgres.ColumnString
+	IdentityConfirmed postgres.ColumnBool
 
 	AllColumns     postgres.ColumnList
 	MutableColumns postgres.ColumnList
@@ -68,35 +69,37 @@ func newTaskActivityChangesTable(schemaName, tableName, alias string) *TaskActiv
 
 func newTaskActivityChangesTableImpl(schemaName, tableName, alias string) taskActivityChangesTable {
 	var (
-		RevisionColumn      = postgres.IntegerColumn("revision")
-		EventIDColumn       = postgres.StringColumn("event_id")
-		OccurredAtColumn    = postgres.TimestampzColumn("occurred_at")
-		TaskIDColumn        = postgres.StringColumn("task_id")
-		TaskVersionIDColumn = postgres.StringColumn("task_version_id")
-		EventTypeColumn     = postgres.StringColumn("event_type")
-		TitleColumn         = postgres.StringColumn("title")
-		TopicIDColumn       = postgres.StringColumn("topic_id")
-		TaskTypeColumn      = postgres.StringColumn("task_type")
-		DifficultyColumn    = postgres.StringColumn("difficulty")
-		allColumns          = postgres.ColumnList{RevisionColumn, EventIDColumn, OccurredAtColumn, TaskIDColumn, TaskVersionIDColumn, EventTypeColumn, TitleColumn, TopicIDColumn, TaskTypeColumn, DifficultyColumn}
-		mutableColumns      = postgres.ColumnList{EventIDColumn, OccurredAtColumn, TaskIDColumn, TaskVersionIDColumn, EventTypeColumn, TitleColumn, TopicIDColumn, TaskTypeColumn, DifficultyColumn}
-		defaultColumns      = postgres.ColumnList{EventIDColumn, OccurredAtColumn}
+		RevisionColumn          = postgres.IntegerColumn("revision")
+		EventIDColumn           = postgres.StringColumn("event_id")
+		OccurredAtColumn        = postgres.TimestampzColumn("occurred_at")
+		TaskIDColumn            = postgres.StringColumn("task_id")
+		TaskVersionIDColumn     = postgres.StringColumn("task_version_id")
+		EventTypeColumn         = postgres.StringColumn("event_type")
+		TitleColumn             = postgres.StringColumn("title")
+		TopicIDColumn           = postgres.StringColumn("topic_id")
+		TaskTypeColumn          = postgres.StringColumn("task_type")
+		DifficultyColumn        = postgres.StringColumn("difficulty")
+		IdentityConfirmedColumn = postgres.BoolColumn("identity_confirmed")
+		allColumns              = postgres.ColumnList{RevisionColumn, EventIDColumn, OccurredAtColumn, TaskIDColumn, TaskVersionIDColumn, EventTypeColumn, TitleColumn, TopicIDColumn, TaskTypeColumn, DifficultyColumn, IdentityConfirmedColumn}
+		mutableColumns          = postgres.ColumnList{EventIDColumn, OccurredAtColumn, TaskIDColumn, TaskVersionIDColumn, EventTypeColumn, TitleColumn, TopicIDColumn, TaskTypeColumn, DifficultyColumn, IdentityConfirmedColumn}
+		defaultColumns          = postgres.ColumnList{EventIDColumn, OccurredAtColumn, IdentityConfirmedColumn}
 	)
 
 	return taskActivityChangesTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
 		//Columns
-		Revision:      RevisionColumn,
-		EventID:       EventIDColumn,
-		OccurredAt:    OccurredAtColumn,
-		TaskID:        TaskIDColumn,
-		TaskVersionID: TaskVersionIDColumn,
-		EventType:     EventTypeColumn,
-		Title:         TitleColumn,
-		TopicID:       TopicIDColumn,
-		TaskType:      TaskTypeColumn,
-		Difficulty:    DifficultyColumn,
+		Revision:          RevisionColumn,
+		EventID:           EventIDColumn,
+		OccurredAt:        OccurredAtColumn,
+		TaskID:            TaskIDColumn,
+		TaskVersionID:     TaskVersionIDColumn,
+		EventType:         EventTypeColumn,
+		Title:             TitleColumn,
+		TopicID:           TopicIDColumn,
+		TaskType:          TaskTypeColumn,
+		Difficulty:        DifficultyColumn,
+		IdentityConfirmed: IdentityConfirmedColumn,
 
 		AllColumns:     allColumns,
 		MutableColumns: mutableColumns,

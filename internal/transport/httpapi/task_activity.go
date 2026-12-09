@@ -73,16 +73,17 @@ func activityAuthorized(headers []string, expected [sha256.Size]byte) bool {
 }
 
 type activityChangeResponse struct {
-	Revision      int64      `json:"revision"`
-	EventID       uuid.UUID  `json:"event_id"`
-	EventType     string     `json:"event_type"`
-	OccurredAt    time.Time  `json:"occurred_at"`
-	TaskID        uuid.UUID  `json:"task_id"`
-	TaskVersionID *uuid.UUID `json:"task_version_id,omitempty"`
-	Title         *string    `json:"title,omitempty"`
-	TopicID       *uuid.UUID `json:"topic_id,omitempty"`
-	TaskType      *string    `json:"task_type,omitempty"`
-	Difficulty    *string    `json:"difficulty,omitempty"`
+	Revision          int64      `json:"revision"`
+	EventID           *uuid.UUID `json:"event_id"`
+	EventType         string     `json:"event_type"`
+	OccurredAt        *time.Time `json:"occurred_at"`
+	IdentityConfirmed bool       `json:"identity_confirmed"`
+	TaskID            uuid.UUID  `json:"task_id"`
+	TaskVersionID     *uuid.UUID `json:"task_version_id,omitempty"`
+	Title             *string    `json:"title,omitempty"`
+	TopicID           *uuid.UUID `json:"topic_id,omitempty"`
+	TaskType          *string    `json:"task_type,omitempty"`
+	Difficulty        *string    `json:"difficulty,omitempty"`
 }
 
 type activityPageResponse struct {
@@ -113,11 +114,17 @@ func (h activityRoutes) changes(w http.ResponseWriter, r *http.Request) {
 	}
 	changes := make([]activityChangeResponse, 0, len(page.Changes))
 	for _, change := range page.Changes {
-		changes = append(changes, activityChangeResponse{
-			Revision: change.Revision, EventID: change.EventID, EventType: change.EventType,
-			OccurredAt: change.OccurredAt.UTC(), TaskID: change.TaskID, TaskVersionID: change.TaskVersionID,
+		response := activityChangeResponse{
+			Revision: change.Revision, EventType: change.EventType, IdentityConfirmed: change.IdentityConfirmed,
+			TaskID: change.TaskID, TaskVersionID: change.TaskVersionID,
 			Title: change.Title, TopicID: change.TopicID, TaskType: change.TaskType, Difficulty: change.Difficulty,
-		})
+		}
+		if change.IdentityConfirmed {
+			occurredAt := change.OccurredAt.UTC()
+			response.EventID = &change.EventID
+			response.OccurredAt = &occurredAt
+		}
+		changes = append(changes, response)
 	}
 	writeJSON(w, http.StatusOK, activityPageResponse{
 		Watermark: page.Watermark, Through: page.Through, More: page.More, Changes: changes,

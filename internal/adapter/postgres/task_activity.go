@@ -32,7 +32,7 @@ func (r *Postgres) TaskActivityWatermark(ctx context.Context) (int64, error) {
 func (r *Postgres) TaskActivityChanges(ctx context.Context, watermark, after int64, limit int) ([]domain.TaskActivityChange, error) {
 	c := activityChanges
 	statement := c.SELECT(c.Revision, c.EventID, c.OccurredAt, c.TaskID, c.TaskVersionID, c.EventType,
-		c.Title, c.TopicID, c.TaskType, c.Difficulty).
+		c.Title, c.TopicID, c.TaskType, c.Difficulty, c.IdentityConfirmed).
 		WHERE(c.Revision.GT(jet.Int64(after)).AND(c.Revision.LT_EQ(jet.Int64(watermark)))).
 		ORDER_BY(c.Revision.ASC())
 	rows, err := queryRows(ctx, r.query, fetchLimit(statement, limit))
@@ -60,6 +60,7 @@ func scanTaskActivityChange(row pgx.CollectableRow) (domain.TaskActivityChange, 
 		&change.TopicID,
 		&change.TaskType,
 		&change.Difficulty,
+		&change.IdentityConfirmed,
 	); err != nil {
 		return change, err
 	}

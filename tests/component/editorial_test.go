@@ -78,6 +78,16 @@ func TestEditorialPublicationPostgres(t *testing.T) {
 	publish(false)
 	run("PRIVATE_INPUT", 4)
 	publish(true)
+	var linked bool
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM task_activity_changes c JOIN outbox o ON o.id = c.event_id
+			WHERE c.task_id = $1 AND c.event_type = 'task.published' AND c.identity_confirmed
+			  AND o.topic = 'task.activity.v1' AND o.message_key = c.task_id::text
+			  AND (convert_from(o.message_value, 'UTF8')::jsonb->>'occurred_at')::timestamptz = c.occurred_at
+		)`, task.Task.ID).Scan(&linked); err != nil || !linked {
+		t.Fatalf("публикация через TaskService не связана с outbox: %v", err)
+	}
 	updated, err := tasks.Update(ctx, task.Task.ID, domain.TaskInput{Title: "Changed", Statement: "New statement", TaskType: domain.TaskTypeProgramming, Difficulty: domain.DifficultyEasy, TopicID: &topic}, actor)
 	if err != nil || updated.Task.Status != domain.TaskStatusDraft {
 		t.Fatalf("update did not reset publication: %v", err)
