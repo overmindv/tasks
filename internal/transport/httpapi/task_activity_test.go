@@ -136,6 +136,11 @@ func TestTaskActivityReturnsWatermarkPage(t *testing.T) {
 	if page.Watermark != 3 || page.Through != 2 || !page.More || len(page.Changes) != 2 {
 		t.Fatalf("неверная страница: %+v", page)
 	}
+	for _, entry := range page.Changes {
+		if entry.IdentityConfirmed || entry.EventID != nil || entry.OccurredAt != nil {
+			t.Fatalf("неподтверждённая запись содержит ID или время: %+v", entry)
+		}
+	}
 
 	req = httptest.NewRequest(http.MethodGet, activityEndpoint+"?watermark=3&after=2&limit=2", nil)
 	req.Header.Set("Authorization", "Bearer "+strings.Repeat("x", 32))
