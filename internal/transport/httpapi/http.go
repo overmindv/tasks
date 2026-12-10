@@ -127,6 +127,6 @@ func writeError(w http.ResponseWriter, err error, logger *slog.Logger) {
 
 		return
 	}
-	logger.Error("внутренняя ошибка HTTP API", "error", err)
+	logger.Error("внутренняя ошибка HTTP API", errorField, err)
 	writeJSON(w, http.StatusInternalServerError, apperror.New(apperror.InternalError, "внутренняя ошибка сервиса", http.StatusInternalServerError))
 }

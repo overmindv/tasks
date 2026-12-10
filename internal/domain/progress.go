@@ -102,9 +102,9 @@ func (p *ProgressAccumulator) Summary() ProgressSummary {
 		result.Daily = append(result.Daily, ProgressDay{Date: date, Attempts: p.days[date], Accepted: p.acceptedDays[date]})
 	}
 	result.ByDifficulty = []ProgressDifficulty{
-		{Difficulty: "easy", Solved: p.difficulty["easy"]},
-		{Difficulty: "medium", Solved: p.difficulty["medium"]},
-		{Difficulty: "hard", Solved: p.difficulty["hard"]},
+		{Difficulty: string(DifficultyEasy), Solved: p.difficulty[string(DifficultyEasy)]},
+		{Difficulty: string(DifficultyMedium), Solved: p.difficulty[string(DifficultyMedium)]},
+		{Difficulty: string(DifficultyHard), Solved: p.difficulty[string(DifficultyHard)]},
 	}
 
 	return result
