@@ -307,6 +307,19 @@ func (s *CodeSubmissionService) Get(ctx context.Context, submissionID, actorID u
 	return domain.PublicCodeSubmission(submission), nil
 }
 
+// GetOwnedSource возвращает код только владельцу обычной попытки.
+func (s *CodeSubmissionService) GetOwnedSource(ctx context.Context, submissionID, actorID uuid.UUID) (string, error) {
+	submission, err := s.repository.GetCodeSubmission(ctx, submissionID)
+	if err != nil {
+		return "", fmt.Errorf("get code submission source: %w", err)
+	}
+	if actorID == uuid.Nil || submission.UserID != actorID || submission.RunMode == domain.RunModeEditorial || submission.SourceCode == "" {
+		return "", apperror.New(apperror.CodeSubmissionNotFound, "code submission source not found", http.StatusNotFound)
+	}
+
+	return submission.SourceCode, nil
+}
+
 // GetEditorial изолирует редакционный результат от public/gateway DTO решений.
 func (s *CodeSubmissionService) GetEditorial(ctx context.Context, id, actorID uuid.UUID, admin bool) (domain.CodeSubmission, error) {
 	if !admin || actorID == uuid.Nil {

@@ -60,6 +60,28 @@ func (h *Handler) getCodeSubmission(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, responseCodeSubmission(result))
 }
 
+// getCodeSubmissionSource отдаёт владельцу только отправленный им код.
+func (h *Handler) getCodeSubmissionSource(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", resourceNoStore)
+	actor, ok := requireUser(w, r)
+	if !ok {
+		return
+	}
+	submissionID, ok := pathUUID(w, r, "id")
+	if !ok {
+		return
+	}
+	source, err := h.code.GetOwnedSource(r.Context(), submissionID, actor.UserID)
+	if err != nil {
+		writeError(w, err, h.logger)
+
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Source string `json:"source_code"`
+	}{Source: source})
+}
+
 // listMyCodeSubmissions возвращает историю запусков текущего пользователя.
 func (h *Handler) listMyCodeSubmissions(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireUser(w, r)
