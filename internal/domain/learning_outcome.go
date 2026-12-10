@@ -25,6 +25,7 @@ type LearningOutcomePayload struct {
 	TaskID                  uuid.UUID        `json:"task_id"`
 	TaskVersionID           uuid.UUID        `json:"task_version_id"`
 	TopicIDs                []uuid.UUID      `json:"topic_ids"`
+	Difficulty              Difficulty       `json:"difficulty,omitempty"`
 	Verdict                 ExecutionVerdict `json:"verdict"`
 	GradedAt                time.Time        `json:"graded_at"`
 	FirstIndependentAttempt bool             `json:"first_independent_attempt"`

@@ -28,7 +28,8 @@ func recordLearningOutcome(ctx context.Context, tx repository.Repository, versio
 		AggregateID: submission, AggregateVersion: 1, OccurredAt: at, CorrelationID: correlation,
 		Payload: domain.LearningOutcomePayload{
 			SubmissionID: submission, LearnerID: learner, TaskID: version.TaskID, TaskVersionID: version.ID, TopicIDs: topics,
-			Verdict: verdict, GradedAt: at, FirstIndependentAttempt: first, CorrectionVersion: 1,
+			Difficulty: version.Difficulty,
+			Verdict:    verdict, GradedAt: at, FirstIndependentAttempt: first, CorrectionVersion: 1,
 		},
 	})
 }
