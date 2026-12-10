@@ -186,7 +186,10 @@ func activityStore(t *testing.T, ctx context.Context) (*pgxpool.Pool, activitySt
 	}
 	t.Cleanup(pool.Close)
 
-	return pool, activityStoreFixture{Postgres: postgresadapter.New(pool), pool: pool}
+	return pool, activityStoreFixture{
+		Postgres: postgresadapter.New(pool),
+		pool:     pool,
+	}
 }
 
 func insertActivityTask(t *testing.T, ctx context.Context, pool *pgxpool.Pool, title string) (uuid.UUID, uuid.UUID) {
@@ -266,8 +269,13 @@ func TestTaskActivityJournalMatchesKafkaOutbox(t *testing.T) {
 			t.Fatal(err)
 		}
 		event := domain.TaskPublishedEvent{
-			EventID: uuid.New(), EventType: domain.TaskActivityPublished, TaskID: taskID.String(),
-			OccurredAt: time.Now().UTC(), Title: "Общий идентификатор", TaskType: "single_choice", Difficulty: "easy",
+			EventID:    uuid.New(),
+			EventType:  domain.TaskActivityPublished,
+			TaskID:     taskID.String(),
+			OccurredAt: time.Now().UTC(),
+			Title:      "Общий идентификатор",
+			TaskType:   "single_choice",
+			Difficulty: "easy",
 		}
 		publishIDs[attempt] = event.EventID
 		payload, err := json.Marshal(event)

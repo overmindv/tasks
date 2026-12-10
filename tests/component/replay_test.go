@@ -30,14 +30,33 @@ func TestReplayPostgresAtomicity(t *testing.T) {
 	repo := postgresadapter.New(pool)
 	tasksvc := usecase.NewTaskService(repo)
 	actor, user := uuid.New(), uuid.New()
-	task, err := tasksvc.Create(ctx, domain.TaskInput{Title: "Replay", Statement: "Echo", TaskType: "programming", Difficulty: "easy", Examples: []domain.TaskExample{{Input: "hello", Output: "hello"}}}, actor)
+	task, err := tasksvc.Create(ctx, domain.TaskInput{
+		Title:      "Replay",
+		Statement:  "Echo",
+		TaskType:   "programming",
+		Difficulty: "easy",
+		Examples: []domain.TaskExample{{
+			Input:  "hello",
+			Output: "hello",
+		}},
+	}, actor)
 	if err != nil {
 		t.Fatal(err)
 	}
 	seedLegacyPublication(t, task.Task.ID, actor)
-	policy := usecase.CodeExecutionPolicy{RequestsTopic: "requests", RetryGrace: time.Minute, TimeLimit: time.Second, MemoryLimitBytes: 64 << 20}
+	policy := usecase.CodeExecutionPolicy{
+		RequestsTopic:    "requests",
+		RetryGrace:       time.Minute,
+		TimeLimit:        time.Second,
+		MemoryLimitBytes: 64 << 20,
+	}
 	svc := usecase.NewCodeSubmissionService(repo, policy)
-	first, err := svc.Submit(ctx, task.Task.ID, user, usecase.CodeSubmissionInput{TaskVersionID: task.Version.ID, IdempotencyKey: uuid.New(), Language: "python", SourceCode: "print(input())"})
+	first, err := svc.Submit(ctx, task.Task.ID, user, usecase.CodeSubmissionInput{
+		TaskVersionID:  task.Version.ID,
+		IdempotencyKey: uuid.New(),
+		Language:       "python",
+		SourceCode:     "print(input())",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

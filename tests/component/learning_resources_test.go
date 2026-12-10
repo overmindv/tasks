@@ -62,9 +62,19 @@ func TestTaskLearningResourceReplay(t *testing.T) {
 	tasks := usecase.NewTaskService(store)
 	actor, topic := uuid.New(), uuid.New()
 	minutes := 22
-	input := domain.TaskInput{TopicID: &topic, Title: "Resource for replay", Statement: "Statement must stay out",
-		TaskType: domain.TaskTypeSingleChoice, EstimatedMinutes: &minutes,
-		Options: []domain.OptionInput{{Text: "Open answer"}, {Text: "Grader must stay out", IsCorrect: true}}}
+	input := domain.TaskInput{
+		TopicID:          &topic,
+		Title:            "Resource for replay",
+		Statement:        "Statement must stay out",
+		TaskType:         domain.TaskTypeSingleChoice,
+		EstimatedMinutes: &minutes,
+		Options: []domain.OptionInput{{
+			Text: "Open answer",
+		}, {
+			Text:      "Grader must stay out",
+			IsCorrect: true,
+		}},
+	}
 	a := createResourceTask(t, tasks, input, actor, true)
 	b := createResourceTask(t, tasks, input, actor, true)
 	withoutTopic := input
@@ -151,8 +161,12 @@ func TestTaskLearningResourceRequiresGradedRuntime(t *testing.T) {
 	store := postgresadapter.New(pool)
 	tasks := usecase.NewTaskService(store)
 	actor, topic := uuid.New(), uuid.New()
-	input := domain.TaskInput{TopicID: &topic, Title: "Programming resource",
-		Statement: "Write a program", TaskType: domain.TaskTypeProgramming}
+	input := domain.TaskInput{
+		TopicID:   &topic,
+		Title:     "Programming resource",
+		Statement: "Write a program",
+		TaskType:  domain.TaskTypeProgramming,
+	}
 	task := createResourceTask(t, tasks, input, actor, true)
 
 	runtimes := map[domain.ProgrammingLanguage]string{domain.ProgrammingLanguagePython: "3.12"}
@@ -161,7 +175,9 @@ func TestTaskLearningResourceRequiresGradedRuntime(t *testing.T) {
 	if got := availableResourceKeys(t, handler, task); len(got) != 0 {
 		t.Fatal("programming task without grader was included")
 	}
-	suites := usecase.NewSuiteService(store, &suiteObjectStore{objects: make(map[string][]byte)}, runtimes)
+	suites := usecase.NewSuiteService(store, &suiteObjectStore{
+		objects: make(map[string][]byte),
+	}, runtimes)
 	draft, err := suites.Create(t.Context(), task.Task.ID, task.Version.ID, suiteDefinition())
 	if err != nil {
 		t.Fatal(err)
@@ -213,9 +229,18 @@ func TestTaskLearningResourceCommitOrder(t *testing.T) {
 	store := postgresadapter.New(pool)
 	tasks := usecase.NewTaskService(store)
 	actor, topic := uuid.New(), uuid.New()
-	input := domain.TaskInput{TopicID: &topic, Title: "Publish with rollback",
-		Statement: "Choose an answer", TaskType: domain.TaskTypeSingleChoice,
-		Options: []domain.OptionInput{{Text: "Wrong"}, {Text: "Correct", IsCorrect: true}}}
+	input := domain.TaskInput{
+		TopicID:   &topic,
+		Title:     "Publish with rollback",
+		Statement: "Choose an answer",
+		TaskType:  domain.TaskTypeSingleChoice,
+		Options: []domain.OptionInput{{
+			Text: "Wrong",
+		}, {
+			Text:      "Correct",
+			IsCorrect: true,
+		}},
+	}
 	a := createResourceTask(t, tasks, input, actor, false)
 	b := createResourceTask(t, tasks, input, actor, false)
 	initial, err := store.ResourceWatermark(ctx)
@@ -266,9 +291,18 @@ func TestTaskDiagnosticEligibility(t *testing.T) {
 	store := postgresadapter.New(resourceTestPool(t))
 	tasks := usecase.NewTaskService(store)
 	author, learner, peer, topic := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	input := domain.TaskInput{TopicID: &topic, Title: "Choice for diagnosis", Statement: "Choose an answer",
-		TaskType: domain.TaskTypeSingleChoice,
-		Options:  []domain.OptionInput{{Text: "Wrong"}, {Text: "Correct", IsCorrect: true}}}
+	input := domain.TaskInput{
+		TopicID:   &topic,
+		Title:     "Choice for diagnosis",
+		Statement: "Choose an answer",
+		TaskType:  domain.TaskTypeSingleChoice,
+		Options: []domain.OptionInput{{
+			Text: "Wrong",
+		}, {
+			Text:      "Correct",
+			IsCorrect: true,
+		}},
+	}
 	clean := createResourceTask(t, tasks, input, author, true)
 	seen := createResourceTask(t, tasks, input, author, true)
 	draft := createResourceTask(t, tasks, input, author, false)
@@ -284,7 +318,9 @@ func TestTaskDiagnosticEligibility(t *testing.T) {
 	seedLegacyPublication(t, edited.Task.ID, author)
 	choice := usecase.NewSubmissionService(store)
 	attempt, err := choice.Submit(ctx, seen.Task.ID, learner, usecase.SubmitInput{
-		TaskVersionID: seen.Version.ID, IdempotencyKey: uuid.New(), SelectedOptionIDs: []uuid.UUID{seen.Version.Options[0].ID},
+		TaskVersionID:     seen.Version.ID,
+		IdempotencyKey:    uuid.New(),
+		SelectedOptionIDs: []uuid.UUID{seen.Version.Options[0].ID},
 	})
 	if err != nil || len(attempt.CorrectOptionIDs) == 0 {
 		t.Fatal("expected a recorded choice attempt with the answer:", err)
@@ -295,19 +331,34 @@ func TestTaskDiagnosticEligibility(t *testing.T) {
 	}
 	seedLegacyPublication(t, seen.Task.ID, author)
 
-	program := createResourceTask(t, tasks, domain.TaskInput{TopicID: &topic, Title: "Code for diagnosis",
-		Statement: "Echo", TaskType: domain.TaskTypeProgramming,
-		Examples: []domain.TaskExample{{Input: "hello", Output: "hello"}}}, author, true)
+	program := createResourceTask(t, tasks, domain.TaskInput{
+		TopicID:   &topic,
+		Title:     "Code for diagnosis",
+		Statement: "Echo",
+		TaskType:  domain.TaskTypeProgramming,
+		Examples: []domain.TaskExample{{
+			Input:  "hello",
+			Output: "hello",
+		}},
+	}, author, true)
 	codes := usecase.NewCodeSubmissionService(store, usecase.CodeExecutionPolicy{
-		RequestsTopic: "requests", RetryGrace: time.Minute, TimeLimit: time.Second, MemoryLimitBytes: 64 << 20,
+		RequestsTopic:    "requests",
+		RetryGrace:       time.Minute,
+		TimeLimit:        time.Second,
+		MemoryLimitBytes: 64 << 20,
 	})
 	if _, err := codes.Submit(ctx, program.Task.ID, learner, usecase.CodeSubmissionInput{
-		TaskVersionID: program.Version.ID, IdempotencyKey: uuid.New(), Language: "python", SourceCode: "print(input())",
+		TaskVersionID:  program.Version.ID,
+		IdempotencyKey: uuid.New(),
+		Language:       "python",
+		SourceCode:     "print(input())",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	runtimes := map[domain.ProgrammingLanguage]string{domain.ProgrammingLanguagePython: "3.12"}
-	suites := usecase.NewSuiteService(store, &suiteObjectStore{objects: make(map[string][]byte)}, runtimes)
+	suites := usecase.NewSuiteService(store, &suiteObjectStore{
+		objects: make(map[string][]byte),
+	}, runtimes)
 	suite, err := suites.Create(ctx, program.Task.ID, program.Version.ID, suiteDefinition())
 	if err != nil {
 		t.Fatal(err)
@@ -370,13 +421,25 @@ func BenchmarkDiagnosticEligibility(b *testing.B) {
 	store := postgresadapter.New(pool)
 	tasks := usecase.NewTaskService(store)
 	author, learner, topic := uuid.New(), uuid.New(), uuid.New()
-	input := domain.TaskInput{TopicID: &topic, Title: "Choice for diagnosis", Statement: "Choose an answer",
-		TaskType: domain.TaskTypeSingleChoice,
-		Options:  []domain.OptionInput{{Text: "Wrong"}, {Text: "Correct", IsCorrect: true}}}
+	input := domain.TaskInput{
+		TopicID:   &topic,
+		Title:     "Choice for diagnosis",
+		Statement: "Choose an answer",
+		TaskType:  domain.TaskTypeSingleChoice,
+		Options: []domain.OptionInput{{
+			Text: "Wrong",
+		}, {
+			Text:      "Correct",
+			IsCorrect: true,
+		}},
+	}
 	keys := make([]domain.ResourceKey, 100)
 	for i := range keys {
 		task := createResourceTask(b, tasks, input, author, true)
-		keys[i] = domain.ResourceKey{TaskID: task.Task.ID, VersionID: task.Version.ID}
+		keys[i] = domain.ResourceKey{
+			TaskID:    task.Task.ID,
+			VersionID: task.Version.ID,
+		}
 	}
 	const history = `
 		INSERT INTO submissions (user_id, task_id, task_version_id, idempotency_key, request_hash, verdict)
@@ -487,7 +550,10 @@ func availableResourceKeys(t *testing.T, handler http.Handler, tasks ...domain.T
 	t.Helper()
 	keys := make([]availableResourceKey, 0, len(tasks))
 	for _, task := range tasks {
-		keys = append(keys, availableResourceKey{TaskID: task.Task.ID, VersionID: task.Version.ID})
+		keys = append(keys, availableResourceKey{
+			TaskID:    task.Task.ID,
+			VersionID: task.Version.ID,
+		})
 	}
 	var response struct {
 		Resources []availableResourceKey `json:"resources"`

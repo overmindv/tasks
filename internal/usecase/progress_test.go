@@ -42,7 +42,15 @@ func TestProgressServicePrivateThenPublic(t *testing.T) {
 	t.Parallel()
 
 	owner, other := uuid.New(), uuid.New()
-	store := &fakeProgressStore{public: map[uuid.UUID]bool{}, attempts: []domain.GradedAttempt{{TaskID: uuid.New(), Difficulty: "easy", Verdict: "accepted", OccurredAt: time.Now()}}}
+	store := &fakeProgressStore{
+		public: map[uuid.UUID]bool{},
+		attempts: []domain.GradedAttempt{{
+			TaskID:     uuid.New(),
+			Difficulty: "easy",
+			Verdict:    "accepted",
+			OccurredAt: time.Now(),
+		}},
+	}
 	service := NewProgressService(store)
 	if _, err := service.Get(context.Background(), other, owner); !errors.Is(err, ErrProgressPrivate) || store.visited != 0 {
 		t.Fatalf("private summary leaked, err=%v visited=%d", err, store.visited)

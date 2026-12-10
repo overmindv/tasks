@@ -9,7 +9,9 @@ import (
 func TestConfigValidate(t *testing.T) {
 	t.Parallel()
 	valid := Config{
-		AdmissionMaxPerUser: 3, AdmissionMaxTotal: 1000, AdmissionRetrySeconds: 15,
+		AdmissionMaxPerUser:     3,
+		AdmissionMaxTotal:       1000,
+		AdmissionRetrySeconds:   15,
 		TaskHunterIngestToken:   "test-token",
 		KafkaBrokers:            []string{"kafka:9092"},
 		KafkaRequestsTopic:      "code-execution.requests.v1",

@@ -22,7 +22,11 @@ func fencingSubmission(t *testing.T) (*codeSubmissionMemoryRepository, *CodeSubm
 	t.Helper()
 	repo, svc, taskID, versionID := newCodeSubmissionService()
 	submission, err := svc.Submit(context.Background(), taskID, uuid.New(), CodeSubmissionInput{
-		TaskVersionID: versionID, IdempotencyKey: uuid.New(), Language: domain.ProgrammingLanguagePython, SourceFileName: "main.py", SourceCode: "print(input())",
+		TaskVersionID:  versionID,
+		IdempotencyKey: uuid.New(),
+		Language:       domain.ProgrammingLanguagePython,
+		SourceFileName: "main.py",
+		SourceCode:     "print(input())",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -31,8 +35,24 @@ func fencingSubmission(t *testing.T) (*codeSubmissionMemoryRepository, *CodeSubm
 	return repo, svc, submission
 }
 func fencingResult(s domain.CodeSubmission, status string) execution.RunResult {
-	r := execution.RunResult{SchemaVersion: execution.ResultSchemaVersion, SubmissionID: s.ID.String(), AttemptID: s.ExecutionID.String(), TaskID: s.TaskID.String(), UserID: s.UserID.String(), Status: status, CreatedAt: time.Now().UTC(), Cases: []execution.CaseRunResult{{Index: 0, Status: "ok", Stdout: "hello\n"}}}
-	r.EvaluationContext = &execution.EvaluationContext{TaskVersionID: s.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})}
+	r := execution.RunResult{
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  s.ID.String(),
+		AttemptID:     s.ExecutionID.String(),
+		TaskID:        s.TaskID.String(),
+		UserID:        s.UserID.String(),
+		Status:        status,
+		CreatedAt:     time.Now().UTC(),
+		Cases: []execution.CaseRunResult{{
+			Index:  0,
+			Status: "ok",
+			Stdout: "hello\n",
+		}},
+	}
+	r.EvaluationContext = &execution.EvaluationContext{
+		TaskVersionID: s.TaskVersionID.String(),
+		SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+	}
 	r.Summary.CasesTotal = 1
 	if status == internalErrorStatus {
 		r.Summary.CasesTotal = 0
@@ -42,7 +62,11 @@ func fencingResult(s domain.CodeSubmission, status string) execution.RunResult {
 	return r
 }
 func fencingMeta(offset int64) ExecutionMessageMetadata {
-	return ExecutionMessageMetadata{Topic: "results", Offset: offset, PayloadSHA256: "fixture"}
+	return ExecutionMessageMetadata{
+		Topic:         "results",
+		Offset:        offset,
+		PayloadSHA256: "fixture",
+	}
 }
 
 func TestInitialAttemptHasFullDeadline(t *testing.T) {
@@ -157,7 +181,10 @@ func TestResultReadFailureRemainsRetryable(t *testing.T) {
 			t.Parallel()
 
 			repo, svc, s := fencingSubmission(t)
-			svc.repository = failedResultRead{Repository: repo, stage: stage}
+			svc.repository = failedResultRead{
+				Repository: repo,
+				stage:      stage,
+			}
 			err := svc.HandleRunResult(context.Background(), fencingMeta(99), fencingResult(s, "ok"))
 			if err == nil || IsPermanentResultError(err) {
 				t.Fatalf("database read classified as permanent: %v", err)

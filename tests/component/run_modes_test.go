@@ -28,13 +28,33 @@ func TestRunModesPostgres(t *testing.T) {
 	tasks := usecase.NewTaskService(repo)
 	suites := usecase.NewSuiteService(repo, &suiteObjectStore{})
 	actor, user := uuid.New(), uuid.New()
-	task, err := tasks.Create(ctx, domain.TaskInput{Title: "Modes", Statement: "Echo", TaskType: "programming", Difficulty: "easy", Examples: []domain.TaskExample{{Input: "hello", Output: "hello"}}}, actor)
+	task, err := tasks.Create(ctx, domain.TaskInput{
+		Title:      "Modes",
+		Statement:  "Echo",
+		TaskType:   "programming",
+		Difficulty: "easy",
+		Examples: []domain.TaskExample{{
+			Input:  "hello",
+			Output: "hello",
+		}},
+	}, actor)
 	if err != nil {
 		t.Fatal(err)
 	}
 	seedLegacyPublication(t, task.Task.ID, actor)
-	svc := usecase.NewCodeSubmissionService(repo, usecase.CodeExecutionPolicy{RequestsTopic: "requests", RetryGrace: time.Minute, TimeLimit: time.Second, MemoryLimitBytes: 64 << 20})
-	input := usecase.CodeSubmissionInput{TaskVersionID: task.Version.ID, IdempotencyKey: uuid.New(), Language: "python", SourceCode: "print(input())", RunMode: domain.RunModeGraded}
+	svc := usecase.NewCodeSubmissionService(repo, usecase.CodeExecutionPolicy{
+		RequestsTopic:    "requests",
+		RetryGrace:       time.Minute,
+		TimeLimit:        time.Second,
+		MemoryLimitBytes: 64 << 20,
+	})
+	input := usecase.CodeSubmissionInput{
+		TaskVersionID:  task.Version.ID,
+		IdempotencyKey: uuid.New(),
+		Language:       "python",
+		SourceCode:     "print(input())",
+		RunMode:        domain.RunModeGraded,
+	}
 	if _, err := svc.Submit(ctx, task.Task.ID, user, input); err == nil {
 		t.Fatal("graded without suite accepted")
 	}
@@ -116,12 +136,32 @@ func TestRunModesPostgres(t *testing.T) {
 	}
 	complete := func(s domain.CodeSubmission, inputs, outputs []string) {
 		t.Helper()
-		r := execution.RunResult{SchemaVersion: execution.ResultSchemaVersion, SubmissionID: s.ID.String(), AttemptID: s.ExecutionID.String(), TaskID: s.TaskID.String(), Status: "ok", CreatedAt: time.Now().UTC(), EvaluationContext: &execution.EvaluationContext{TaskVersionID: s.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256(inputs)}}
+		r := execution.RunResult{
+			SchemaVersion: execution.ResultSchemaVersion,
+			SubmissionID:  s.ID.String(),
+			AttemptID:     s.ExecutionID.String(),
+			TaskID:        s.TaskID.String(),
+			Status:        "ok",
+			CreatedAt:     time.Now().UTC(),
+			EvaluationContext: &execution.EvaluationContext{
+				TaskVersionID: s.TaskVersionID.String(),
+				SuiteSHA256:   execution.InputSuiteSHA256(inputs),
+			},
+		}
 		for i, o := range outputs {
-			r.Cases = append(r.Cases, execution.CaseRunResult{Index: i, Status: "ok", Stdout: o, Stderr: o})
+			r.Cases = append(r.Cases, execution.CaseRunResult{
+				Index:  i,
+				Status: "ok",
+				Stdout: o,
+				Stderr: o,
+			})
 		}
 		r.Summary.CasesTotal = len(r.Cases)
-		if err := svc.HandleRunResult(ctx, usecase.ExecutionMessageMetadata{Topic: s.ID.String(), Offset: 1, PayloadSHA256: strings.Repeat("a", 64)}, r); err != nil {
+		if err := svc.HandleRunResult(ctx, usecase.ExecutionMessageMetadata{
+			Topic:         s.ID.String(),
+			Offset:        1,
+			PayloadSHA256: strings.Repeat("a", 64),
+		}, r); err != nil {
 			t.Fatal(err)
 		}
 	}

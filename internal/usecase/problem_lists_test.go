@@ -28,15 +28,20 @@ func (r *problemListMemoryRepository) GetProblemListDetail(_ context.Context, _ 
 func TestProblemListServiceList(t *testing.T) {
 	t.Parallel()
 
-	repo := &problemListMemoryRepository{lists: []domain.ProblemListSummary{
-		{
-			ProblemList: domain.ProblemList{
-				ID: uuid.New(), Name: "oy4y273c", SourceID: "leetcode",
-				SourceURL: "https://leetcode.com/problem-list/oy4y273c", CreatedAt: time.Now().UTC(),
+	repo := &problemListMemoryRepository{
+		lists: []domain.ProblemListSummary{
+			{
+				ProblemList: domain.ProblemList{
+					ID:        uuid.New(),
+					Name:      "oy4y273c",
+					SourceID:  "leetcode",
+					SourceURL: "https://leetcode.com/problem-list/oy4y273c",
+					CreatedAt: time.Now().UTC(),
+				},
+				MemberCount: 2,
 			},
-			MemberCount: 2,
 		},
-	}}
+	}
 	service := NewProblemListService(repo)
 
 	items, err := service.List(context.Background(), 20, 0, true)
@@ -53,17 +58,26 @@ func TestProblemListServiceGet(t *testing.T) {
 	t.Parallel()
 
 	taskID := uuid.New()
-	repo := &problemListMemoryRepository{detail: domain.ProblemListDetail{
-		ProblemList: domain.ProblemList{
-			ID: uuid.New(), Name: "Top 100", SourceID: "leetcode",
-			SourceURL: "https://leetcode.com/problem-list/oy4y273c",
+	repo := &problemListMemoryRepository{
+		detail: domain.ProblemListDetail{
+			ProblemList: domain.ProblemList{
+				ID:        uuid.New(),
+				Name:      "Top 100",
+				SourceID:  "leetcode",
+				SourceURL: "https://leetcode.com/problem-list/oy4y273c",
+			},
+			MemberCount:       1,
+			PendingCandidates: 3,
+			Members: []domain.ProblemListMember{
+				{
+					TaskID:     taskID,
+					Title:      "Two Sum",
+					Difficulty: domain.DifficultyEasy,
+					Status:     domain.TaskStatusPublished,
+				},
+			},
 		},
-		MemberCount:       1,
-		PendingCandidates: 3,
-		Members: []domain.ProblemListMember{
-			{TaskID: taskID, Title: "Two Sum", Difficulty: domain.DifficultyEasy, Status: domain.TaskStatusPublished},
-		},
-	}}
+	}
 	service := NewProblemListService(repo)
 
 	detail, err := service.Get(context.Background(), uuid.New(), true)

@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// TestValidateCandidateImport фиксирует обязательную provenance и programming payload.
+// TestValidateCandidateImport проверяет обязательную ссылку на источник задачи.
 func TestValidateCandidateImport(t *testing.T) {
 	t.Parallel()
 	input := NormalizeCandidateImport(CandidateImport{
@@ -30,20 +30,37 @@ func TestValidateCandidateImport(t *testing.T) {
 	}
 }
 
-// TestValidateCandidateReview требует optimistic revision.
 func TestValidateCandidateReview(t *testing.T) {
 	t.Parallel()
-	input := CandidateReview{
-		ExpectedRevision: 1,
-		Title:            "Задача",
-		Statement:        "Полное условие задачи.",
-		Difficulty:       DifficultyEasy,
+
+	tests := []struct {
+		name             string
+		expectedRevision int
+		wantErr          bool
+	}{
+		{
+			name:             "explicit revision",
+			expectedRevision: 1,
+		},
+		{
+			name:    "missing revision",
+			wantErr: true,
+		},
 	}
-	if err := ValidateCandidateReview(input); err != nil {
-		t.Fatalf("valid review rejected: %v", err)
-	}
-	input.ExpectedRevision = 0
-	if err := ValidateCandidateReview(input); err == nil {
-		t.Fatal("expected revision validation error")
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := ValidateCandidateReview(CandidateReview{
+				ExpectedRevision: test.expectedRevision,
+				Title:            "Задача",
+				Statement:        "Полное условие задачи.",
+				Difficulty:       DifficultyEasy,
+			})
+			if (err != nil) != test.wantErr {
+				t.Fatalf("ValidateCandidateReview() error = %v, want error: %v", err, test.wantErr)
+			}
+		})
 	}
 }

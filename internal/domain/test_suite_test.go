@@ -9,7 +9,30 @@ import (
 const invalidJSON = "not json"
 
 func validSuite() SuiteDefinition {
-	return SuiteDefinition{Language: ProgrammingLanguagePython, LanguageVersion: "3.12", Checker: "trim_newlines", Limits: SuiteLimits{CPUms: 1000, Wallms: 2000, MemoryMB: 64, PIDs: 32, StdoutBytes: 32768, StderrBytes: 32768, WorkspaceBytes: 1048576}, Cases: []SuiteCase{{ID: "sample", Input: "1", Output: "1"}, {ID: "secret", Input: "2", Output: "2", Hidden: true}}}
+	return SuiteDefinition{
+		Language:        ProgrammingLanguagePython,
+		LanguageVersion: "3.12",
+		Checker:         "trim_newlines",
+		Limits: SuiteLimits{
+			CPUms:          1000,
+			Wallms:         2000,
+			MemoryMB:       64,
+			PIDs:           32,
+			StdoutBytes:    32768,
+			StderrBytes:    32768,
+			WorkspaceBytes: 1048576,
+		},
+		Cases: []SuiteCase{{
+			ID:     "sample",
+			Input:  "1",
+			Output: "1",
+		}, {
+			ID:     "secret",
+			Input:  "2",
+			Output: "2",
+			Hidden: true,
+		}},
+	}
 }
 func TestSuiteInvariants(t *testing.T) {
 	t.Parallel()
@@ -61,8 +84,17 @@ func TestSQLiteSuiteInvariants(t *testing.T) {
 		s.LanguageVersion = "3.46"
 		s.Checker = SQLiteChecker
 		s.Cases = []SuiteCase{
-			{ID: "sample", Input: sqliteFixture, Output: `[[1,"ann"],[2,null]]`},
-			{ID: "secret", Input: sqliteFixture, Output: `[[2,null]]`, Hidden: true},
+			{
+				ID:     "sample",
+				Input:  sqliteFixture,
+				Output: `[[1,"ann"],[2,null]]`,
+			},
+			{
+				ID:     "secret",
+				Input:  sqliteFixture,
+				Output: `[[2,null]]`,
+				Hidden: true,
+			},
 		}
 
 		return s

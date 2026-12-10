@@ -17,7 +17,12 @@ func TestCodeAdmission(t *testing.T) {
 	svc.policy.MaxPendingPerUser = 1
 	svc.policy.MaxPendingTotal = 2
 	user := uuid.New()
-	input := CodeSubmissionInput{TaskVersionID: versionID, IdempotencyKey: uuid.New(), Language: "python", SourceCode: "print(1)"}
+	input := CodeSubmissionInput{
+		TaskVersionID:  versionID,
+		IdempotencyKey: uuid.New(),
+		Language:       "python",
+		SourceCode:     "print(1)",
+	}
 	first, err := svc.Submit(context.Background(), taskID, user, input)
 	if err != nil {
 		t.Fatal(err)

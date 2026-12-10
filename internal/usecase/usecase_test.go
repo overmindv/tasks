@@ -90,8 +90,14 @@ func TestTaskServiceCreatesAndVersionsTask(t *testing.T) {
 		TaskType:   domain.TaskTypeSingleChoice,
 		Difficulty: domain.DifficultyEasy,
 		Options: []domain.OptionInput{
-			{Text: "200", IsCorrect: true},
-			{Text: "500", IsCorrect: false},
+			{
+				Text:      "200",
+				IsCorrect: true,
+			},
+			{
+				Text:      "500",
+				IsCorrect: false,
+			},
 		},
 	}
 	created, err := service.Create(context.Background(), input, actorID)
@@ -219,8 +225,16 @@ func TestSubmissionServiceKeepsOldVersionAndIdempotency(t *testing.T) {
 				VersionNumber: 1,
 				TaskType:      domain.TaskTypeSingleChoice,
 				Options: []domain.TaskOption{
-					{ID: correctOptionID, TaskVersionID: oldVersionID, IsCorrect: true},
-					{ID: wrongOptionID, TaskVersionID: oldVersionID, IsCorrect: false},
+					{
+						ID:            correctOptionID,
+						TaskVersionID: oldVersionID,
+						IsCorrect:     true,
+					},
+					{
+						ID:            wrongOptionID,
+						TaskVersionID: oldVersionID,
+						IsCorrect:     false,
+					},
 				},
 			},
 			latestVersionID: {

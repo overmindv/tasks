@@ -13,13 +13,48 @@ func TestProgressAccumulatorCountsFirstAcceptedTaskOnce(t *testing.T) {
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	firstTask, secondTask := uuid.New(), uuid.New()
 	progress := NewProgressAccumulator(uuid.New(), true, now)
-	progress.Add(GradedAttempt{TaskID: firstTask, Difficulty: "easy", Verdict: "wrong_answer", OccurredAt: now.Add(-48 * time.Hour)})
-	progress.Add(GradedAttempt{TaskID: firstTask, Difficulty: "easy", Verdict: "accepted", OccurredAt: now.Add(-24 * time.Hour)})
-	progress.Add(GradedAttempt{TaskID: firstTask, Difficulty: "hard", Verdict: "accepted", OccurredAt: now})
-	progress.Add(GradedAttempt{TaskID: secondTask, Difficulty: "medium", Verdict: "accepted", OccurredAt: now})
-	progress.Add(GradedAttempt{TaskID: secondTask, Difficulty: "medium", Verdict: "infrastructure_error", OccurredAt: now})
-	progress.Add(GradedAttempt{TaskID: secondTask, Difficulty: "medium", Verdict: "checker_error", OccurredAt: now})
-	progress.Add(GradedAttempt{TaskID: secondTask, Difficulty: "medium", Verdict: "canceled", OccurredAt: now})
+	progress.Add(GradedAttempt{
+		TaskID:     firstTask,
+		Difficulty: "easy",
+		Verdict:    "wrong_answer",
+		OccurredAt: now.Add(-48 * time.Hour),
+	})
+	progress.Add(GradedAttempt{
+		TaskID:     firstTask,
+		Difficulty: "easy",
+		Verdict:    "accepted",
+		OccurredAt: now.Add(-24 * time.Hour),
+	})
+	progress.Add(GradedAttempt{
+		TaskID:     firstTask,
+		Difficulty: "hard",
+		Verdict:    "accepted",
+		OccurredAt: now,
+	})
+	progress.Add(GradedAttempt{
+		TaskID:     secondTask,
+		Difficulty: "medium",
+		Verdict:    "accepted",
+		OccurredAt: now,
+	})
+	progress.Add(GradedAttempt{
+		TaskID:     secondTask,
+		Difficulty: "medium",
+		Verdict:    "infrastructure_error",
+		OccurredAt: now,
+	})
+	progress.Add(GradedAttempt{
+		TaskID:     secondTask,
+		Difficulty: "medium",
+		Verdict:    "checker_error",
+		OccurredAt: now,
+	})
+	progress.Add(GradedAttempt{
+		TaskID:     secondTask,
+		Difficulty: "medium",
+		Verdict:    "canceled",
+		OccurredAt: now,
+	})
 	got := progress.Summary()
 	if got.Attempts != 4 || got.AcceptedAttempts != 3 || got.SolvedTasks != 2 || got.Score != 30 || got.AccuracyPercent != 75 {
 		t.Fatalf("unexpected summary: %+v", got)
@@ -37,7 +72,12 @@ func TestProgressAccumulatorEmptyAndOldActivity(t *testing.T) {
 
 	now := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
 	progress := NewProgressAccumulator(uuid.New(), false, now)
-	progress.Add(GradedAttempt{TaskID: uuid.New(), Difficulty: "hard", Verdict: "accepted", OccurredAt: now.AddDate(0, 0, -35)})
+	progress.Add(GradedAttempt{
+		TaskID:     uuid.New(),
+		Difficulty: "hard",
+		Verdict:    "accepted",
+		OccurredAt: now.AddDate(0, 0, -35),
+	})
 	got := progress.Summary()
 	if got.Score != 30 || got.SolvedTasks != 1 || got.Daily[0].Attempts != 0 || got.Daily[29].Attempts != 0 || got.Public {
 		t.Fatalf("lifetime totals or empty recent chart incorrect: %+v", got)

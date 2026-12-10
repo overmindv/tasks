@@ -59,10 +59,23 @@ func TestDecodeRunResultRoundTrip(t *testing.T) {
 		SubmissionID:  uuid.NewString(),
 		AttemptID:     uuid.NewString(),
 		Status:        ResultStatusOK,
-		Summary:       ResultSummary{CasesTotal: 1},
-		Resources:     ResultResources{CPUms: 12, MemoryPeakBytes: 1024, ExitCode: &exit},
+		Summary: ResultSummary{
+			CasesTotal: 1,
+		},
+		Resources: ResultResources{
+			CPUms:           12,
+			MemoryPeakBytes: 1024,
+			ExitCode:        &exit,
+		},
 		Cases: []CaseRunResult{
-			{Index: 0, Stdout: "hello\n", Stderr: "", Status: CaseStatusOK, CPUms: 12, MemoryPeakBytes: 1024},
+			{
+				Index:           0,
+				Stdout:          "hello\n",
+				Stderr:          "",
+				Status:          CaseStatusOK,
+				CPUms:           12,
+				MemoryPeakBytes: 1024,
+			},
 		},
 		CreatedAt: time.Now().UTC(),
 	}
@@ -118,12 +131,21 @@ func validRunRequest() RunRequest {
 		AttemptID:     uuid.NewString(),
 		UserID:        uuid.NewString(),
 		TaskID:        uuid.NewString(),
-		Language:      Language{ID: "python", Version: "3.12"},
+		Language: Language{
+			ID:      "python",
+			Version: "3.12",
+		},
 		Code: Code{
 			Entrypoint: "main.py",
-			Files:      []SourceFile{{Path: "main.py", ContentB64: "cHJpbnQoaW5wdXQoKSkK"}},
+			Files: []SourceFile{{
+				Path:       "main.py",
+				ContentB64: "cHJpbnQoaW5wdXQoKSkK",
+			}},
 		},
-		Execution: &ExecutionSpec{Mode: ExecutionMode, Inputs: []string{"1", "2"}},
+		Execution: &ExecutionSpec{
+			Mode:   ExecutionMode,
+			Inputs: []string{"1", "2"},
+		},
 		Limits: Limits{
 			CPUms:          1000,
 			Wallms:         1000,

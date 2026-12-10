@@ -26,7 +26,9 @@ func TestTaskPublicationKeepsOutboxIdentity(t *testing.T) {
 
 	capture := &taskActivityCapture{}
 	taskID := uuid.New()
-	version := domain.TaskVersion{Title: "Sorting"}
+	version := domain.TaskVersion{
+		Title: "Sorting",
+	}
 	for range 2 {
 		if err := emitTaskActivityVersion(t.Context(), capture, taskID, version); err != nil {
 			t.Fatal(err)

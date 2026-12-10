@@ -27,11 +27,30 @@ func sqliteSuite(ordered bool, expected string, hidden bool) *domain.PublishedSu
 	}
 
 	return &domain.PublishedSuite{
-		Reference: domain.SuiteReference{ID: uuid.New(), Version: "1", ChecksumSHA256: strings.Repeat("a", 64)},
+		Reference: domain.SuiteReference{
+			ID:             uuid.New(),
+			Version:        "1",
+			ChecksumSHA256: strings.Repeat("a", 64),
+		},
 		Definition: domain.SuiteDefinition{
-			Language: domain.ProgrammingLanguageSQLite, LanguageVersion: sqliteVersion, Checker: domain.SQLiteChecker,
-			Limits: domain.SuiteLimits{CPUms: 1000, Wallms: 2000, MemoryMB: 64, PIDs: 32, StdoutBytes: 32768, StderrBytes: 32768, WorkspaceBytes: 1048576},
-			Cases:  []domain.SuiteCase{{ID: "case-1", Input: fixture, Output: expected, Hidden: hidden}},
+			Language:        domain.ProgrammingLanguageSQLite,
+			LanguageVersion: sqliteVersion,
+			Checker:         domain.SQLiteChecker,
+			Limits: domain.SuiteLimits{
+				CPUms:          1000,
+				Wallms:         2000,
+				MemoryMB:       64,
+				PIDs:           32,
+				StdoutBytes:    32768,
+				StderrBytes:    32768,
+				WorkspaceBytes: 1048576,
+			},
+			Cases: []domain.SuiteCase{{
+				ID:     "case-1",
+				Input:  fixture,
+				Output: expected,
+				Hidden: hidden,
+			}},
 		},
 	}
 }
@@ -41,7 +60,17 @@ func TestSQLiteGradedComparison(t *testing.T) {
 	t.Parallel()
 
 	run := func(stdout string) execution.RunResult {
-		return execution.RunResult{Status: "ok", Summary: execution.ResultSummary{CasesTotal: 1}, Cases: []execution.CaseRunResult{{Index: 0, Status: "ok", Stdout: stdout}}}
+		return execution.RunResult{
+			Status: "ok",
+			Summary: execution.ResultSummary{
+				CasesTotal: 1,
+			},
+			Cases: []execution.CaseRunResult{{
+				Index:  0,
+				Status: "ok",
+				Stdout: stdout,
+			}},
+		}
 	}
 	unordered := sqliteSuite(false, `[[2,null],[1,"ann"]]`, true)
 	verdict, tests, _ := verdictFromSuiteResult(run(`[[1,"ann"],[2,null]]`), unordered)
@@ -74,8 +103,11 @@ func TestSQLiteSubmitRequiresSuite(t *testing.T) {
 
 	_, service, taskID, versionID := newCodeSubmissionService()
 	_, err := service.Submit(context.Background(), taskID, uuid.New(), CodeSubmissionInput{
-		TaskVersionID: versionID, IdempotencyKey: uuid.New(), Language: domain.ProgrammingLanguageSQLite,
-		SourceFileName: sqliteFileName, SourceCode: "SELECT 1",
+		TaskVersionID:  versionID,
+		IdempotencyKey: uuid.New(),
+		Language:       domain.ProgrammingLanguageSQLite,
+		SourceFileName: sqliteFileName,
+		SourceCode:     "SELECT 1",
 	})
 	if err == nil {
 		t.Fatal("sqlite без опубликованного набора принят в samples-режиме")
@@ -91,8 +123,12 @@ func TestSQLiteGradedSubmitUsesSuiteReference(t *testing.T) {
 	suite := sqliteSuite(false, `[[1,"ann"],[2,null]]`, true)
 	repo.suite = suite
 	created, err := service.Submit(context.Background(), taskID, uuid.New(), CodeSubmissionInput{
-		TaskVersionID: versionID, IdempotencyKey: uuid.New(), RunMode: domain.RunModeGraded,
-		Language: domain.ProgrammingLanguageSQLite, SourceFileName: sqliteFileName, SourceCode: "SELECT * FROM users",
+		TaskVersionID:  versionID,
+		IdempotencyKey: uuid.New(),
+		RunMode:        domain.RunModeGraded,
+		Language:       domain.ProgrammingLanguageSQLite,
+		SourceFileName: sqliteFileName,
+		SourceCode:     "SELECT * FROM users",
 	})
 	if err != nil {
 		t.Fatalf("Submit() error = %v", err)

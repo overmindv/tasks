@@ -32,7 +32,14 @@ func TestImmutableUpload(t *testing.T) {
 		saved, _ = io.ReadAll(r.Body)
 	}))
 	defer server.Close()
-	store, err := New(Config{Endpoint: server.URL, Region: "us-east-1", Bucket: "private", AccessKey: "test", SecretKey: "test", Prefix: "suites"})
+	store, err := New(Config{
+		Endpoint:  server.URL,
+		Region:    "us-east-1",
+		Bucket:    "private",
+		AccessKey: "test",
+		SecretKey: "test",
+		Prefix:    "suites",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

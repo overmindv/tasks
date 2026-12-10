@@ -36,7 +36,49 @@ func TestPublicationGate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			id, v, topic := uuid.New(), uuid.New(), uuid.New()
-			r := &publicationRepository{taskMemoryRepository: taskMemoryRepository{task: domain.Task{ID: id, Status: domain.TaskStatusDraft, CurrentVersionID: &v}, versions: map[uuid.UUID]domain.TaskVersion{v: {ID: v, TaskID: id, TopicID: &topic, TaskType: domain.TaskTypeProgramming, Source: &domain.TaskSource{SourceID: "author", SourceName: "Author", SourceURL: "https://example.org/task"}}}}, passed: true, suite: &domain.PublishedSuite{Definition: domain.SuiteDefinition{Language: "python", LanguageVersion: "3.12", Checker: "exact", Limits: domain.SuiteLimits{CPUms: 1000, Wallms: 2000, MemoryMB: 64, PIDs: 32, StdoutBytes: 32768, StderrBytes: 32768, WorkspaceBytes: 1048576}, Cases: []domain.SuiteCase{{ID: "hidden", Input: "1", Output: "1", Hidden: true}}}}}
+			r := &publicationRepository{
+				taskMemoryRepository: taskMemoryRepository{
+					task: domain.Task{
+						ID:               id,
+						Status:           domain.TaskStatusDraft,
+						CurrentVersionID: &v,
+					},
+					versions: map[uuid.UUID]domain.TaskVersion{v: {
+						ID:       v,
+						TaskID:   id,
+						TopicID:  &topic,
+						TaskType: domain.TaskTypeProgramming,
+						Source: &domain.TaskSource{
+							SourceID:   "author",
+							SourceName: "Author",
+							SourceURL:  "https://example.org/task",
+						},
+					}},
+				},
+				passed: true,
+				suite: &domain.PublishedSuite{
+					Definition: domain.SuiteDefinition{
+						Language:        "python",
+						LanguageVersion: "3.12",
+						Checker:         "exact",
+						Limits: domain.SuiteLimits{
+							CPUms:          1000,
+							Wallms:         2000,
+							MemoryMB:       64,
+							PIDs:           32,
+							StdoutBytes:    32768,
+							StderrBytes:    32768,
+							WorkspaceBytes: 1048576,
+						},
+						Cases: []domain.SuiteCase{{
+							ID:     "hidden",
+							Input:  "1",
+							Output: "1",
+							Hidden: true,
+						}},
+					},
+				},
+			}
 			validator := topicValidatorFunc(func(context.Context, uuid.UUID) error { return nil })
 			switch name {
 			case "no attribution":
@@ -87,7 +129,20 @@ func (r *publicationRepository) InsertTaskActivityOutbox(_ context.Context, _ do
 func TestPublicationRequiresTopic(t *testing.T) {
 	t.Parallel()
 	id, version := uuid.New(), uuid.New()
-	r := &publicationRepository{taskMemoryRepository: taskMemoryRepository{task: domain.Task{ID: id, Status: domain.TaskStatusDraft, CurrentVersionID: &version}, versions: map[uuid.UUID]domain.TaskVersion{version: {ID: version, TaskID: id, TaskType: domain.TaskTypeProgramming}}}}
+	r := &publicationRepository{
+		taskMemoryRepository: taskMemoryRepository{
+			task: domain.Task{
+				ID:               id,
+				Status:           domain.TaskStatusDraft,
+				CurrentVersionID: &version,
+			},
+			versions: map[uuid.UUID]domain.TaskVersion{version: {
+				ID:       version,
+				TaskID:   id,
+				TaskType: domain.TaskTypeProgramming,
+			}},
+		},
+	}
 	_, err := NewTaskService(r).ChangeStatus(context.Background(), id, domain.TaskStatusPublished, uuid.New())
 	if err == nil {
 		t.Fatal("published without canonical topic and editorial check")

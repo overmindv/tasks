@@ -41,4 +41,8 @@ func TestTaskFilterEmptySearch(t *testing.T) {
 }
 
 // гарантируем, что TaskFilter несёт поле Search (сеттер не нужен, но компиляция проверит доступность).
-var _ = func() { _ = domain.TaskFilter{Search: "x"} }
+var _ = func() {
+	_ = domain.TaskFilter{
+		Search: "x",
+	}
+}

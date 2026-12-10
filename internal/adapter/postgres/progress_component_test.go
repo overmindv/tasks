@@ -34,9 +34,11 @@ func TestPracticeProgressPostgres(t *testing.T) {
 		}
 	}
 	for _, version := range []struct {
-		id, task, topic uuid.UUID
-		number          int
-		difficulty      string
+		id         uuid.UUID
+		task       uuid.UUID
+		topic      uuid.UUID
+		number     int
+		difficulty string
 	}{
 		{versionA, taskA, topicA, 1, "easy"}, {versionA2, taskA, topicA, 2, "hard"}, {versionB, taskB, topicB, 1, "medium"},
 	} {

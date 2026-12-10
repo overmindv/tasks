@@ -38,7 +38,11 @@ func TestResultConsumerKafka(t *testing.T) {
 			}
 			t.Cleanup(admin.Close)
 			req := kmsg.NewPtrCreateTopicsRequest()
-			req.Topics = []kmsg.CreateTopicsRequestTopic{{Topic: topic, NumPartitions: 1, ReplicationFactor: 1}}
+			req.Topics = []kmsg.CreateTopicsRequestTopic{{
+				Topic:             topic,
+				NumPartitions:     1,
+				ReplicationFactor: 1,
+			}}
 			response, err := req.RequestWith(ctx, admin)
 			if err != nil {
 				t.Fatal(err)
@@ -68,13 +72,19 @@ func TestResultConsumerKafka(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer first.CloseAllowingRebalance()
-			handler := &integrationResultHandler{failed: make(chan struct{})}
+			handler := &integrationResultHandler{
+				failed: make(chan struct{}),
+			}
 			if mode == "transient" {
 				handler.failures.Store(1)
 			} else {
 				handler.failures.Store(100)
 			}
-			firstConsumer := &ResultConsumer{client: first, service: handler, logger: discardLogger()}
+			firstConsumer := &ResultConsumer{
+				client:  first,
+				service: handler,
+				logger:  discardLogger(),
+			}
 			done := make(chan error, 1)
 			budget := 200 * time.Millisecond
 			if mode == "transient" {
@@ -94,8 +104,14 @@ func TestResultConsumerKafka(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer second.CloseAllowingRebalance()
-				recovered := &integrationResultHandler{failed: make(chan struct{})}
-				secondConsumer := &ResultConsumer{client: second, service: recovered, logger: discardLogger()}
+				recovered := &integrationResultHandler{
+					failed: make(chan struct{}),
+				}
+				secondConsumer := &ResultConsumer{
+					client:  second,
+					service: recovered,
+					logger:  discardLogger(),
+				}
 				secondDone = make(chan error, 1)
 				go func() { secondDone <- secondConsumer.Run(ctx) }()
 				// Первый consumer ещё удерживает N; второй инициирует вступление в группу.
@@ -133,8 +149,14 @@ func TestResultConsumerKafka(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer second.CloseAllowingRebalance()
-				recovered := &integrationResultHandler{failed: make(chan struct{})}
-				secondConsumer := &ResultConsumer{client: second, service: recovered, logger: discardLogger()}
+				recovered := &integrationResultHandler{
+					failed: make(chan struct{}),
+				}
+				secondConsumer := &ResultConsumer{
+					client:  second,
+					service: recovered,
+					logger:  discardLogger(),
+				}
 				secondDone = make(chan error, 1)
 				go func() { secondDone <- secondConsumer.Run(ctx) }()
 				awaitCommitted(t, ctx, admin, group, topic, 2)
@@ -188,7 +210,10 @@ func awaitCommitted(t *testing.T, ctx context.Context, client *kgo.Client, group
 		// v7 использует Group/Topics без нового batch group API.
 		req.SetVersion(7)
 		req.Group = group
-		req.Topics = []kmsg.OffsetFetchRequestTopic{{Topic: topic, Partitions: []int32{0}}}
+		req.Topics = []kmsg.OffsetFetchRequestTopic{{
+			Topic:      topic,
+			Partitions: []int32{0},
+		}}
 		response, err := req.RequestWith(ctx, client)
 		if err == nil {
 			for _, entry := range response.Topics {

@@ -11,7 +11,11 @@ func TestPrivacyConfiguration(t *testing.T) {
 	if err := (Privacy{}).Validate(); err != nil {
 		t.Fatal(err)
 	}
-	good := Privacy{Token: strings.Repeat("p", 32), ReplayToken: strings.Repeat("r", 32), UsersURL: "http://127.0.0.1:8090"}
+	good := Privacy{
+		Token:       strings.Repeat("p", 32),
+		ReplayToken: strings.Repeat("r", 32),
+		UsersURL:    "http://127.0.0.1:8090",
+	}
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
 	}

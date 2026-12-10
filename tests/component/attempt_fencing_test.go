@@ -39,7 +39,13 @@ func TestAttemptFencingPostgres(t *testing.T) {
 	}
 	defer pool.Close()
 	store := postgresadapter.New(pool)
-	policy := usecase.CodeExecutionPolicy{RequestsTopic: "requests", MaxAttempts: 3, RetryGrace: time.Minute, TimeLimit: time.Second, MemoryLimitBytes: 64 << 20}
+	policy := usecase.CodeExecutionPolicy{
+		RequestsTopic:    "requests",
+		MaxAttempts:      3,
+		RetryGrace:       time.Minute,
+		TimeLimit:        time.Second,
+		MemoryLimitBytes: 64 << 20,
+	}
 	svc := usecase.NewCodeSubmissionService(store, policy)
 	mux := http.NewServeMux()
 	httpapi.Register(mux, usecase.NewTaskService(store), usecase.NewSubmissionService(store), svc, usecase.NewCandidateService(store), usecase.NewProblemListService(store), slog.New(slog.NewTextHandler(io.Discard, nil)), "test-token")
@@ -51,7 +57,12 @@ func TestAttemptFencingPostgres(t *testing.T) {
 	seedLegacyPublication(t, uuid.MustParse(task.ID), uuid.MustParse(admin))
 	create := func() domain.CodeSubmission {
 		t.Helper()
-		s, err := svc.Submit(ctx, uuid.MustParse(task.ID), uuid.New(), usecase.CodeSubmissionInput{TaskVersionID: uuid.MustParse(task.TaskVersionID), IdempotencyKey: uuid.New(), Language: domain.ProgrammingLanguagePython, SourceCode: "print(input())"})
+		s, err := svc.Submit(ctx, uuid.MustParse(task.ID), uuid.New(), usecase.CodeSubmissionInput{
+			TaskVersionID:  uuid.MustParse(task.TaskVersionID),
+			IdempotencyKey: uuid.New(),
+			Language:       domain.ProgrammingLanguagePython,
+			SourceCode:     "print(input())",
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,14 +77,32 @@ func TestAttemptFencingPostgres(t *testing.T) {
 		return s
 	}
 	meta := func(s domain.CodeSubmission, n int64) usecase.ExecutionMessageMetadata {
-		return usecase.ExecutionMessageMetadata{Topic: s.ID.String(), Offset: n, PayloadSHA256: strings.Repeat("a", 64)}
+		return usecase.ExecutionMessageMetadata{
+			Topic:         s.ID.String(),
+			Offset:        n,
+			PayloadSHA256: strings.Repeat("a", 64),
+		}
 	}
 	result := func(s domain.CodeSubmission, status string) execution.RunResult {
-		r := execution.RunResult{SchemaVersion: execution.ResultSchemaVersion, SubmissionID: s.ID.String(), AttemptID: s.ExecutionID.String(), TaskID: s.TaskID.String(), Status: status, CreatedAt: time.Now().UTC()}
-		r.EvaluationContext = &execution.EvaluationContext{TaskVersionID: s.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})}
+		r := execution.RunResult{
+			SchemaVersion: execution.ResultSchemaVersion,
+			SubmissionID:  s.ID.String(),
+			AttemptID:     s.ExecutionID.String(),
+			TaskID:        s.TaskID.String(),
+			Status:        status,
+			CreatedAt:     time.Now().UTC(),
+		}
+		r.EvaluationContext = &execution.EvaluationContext{
+			TaskVersionID: s.TaskVersionID.String(),
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		}
 		if status == "ok" {
 			r.Summary.CasesTotal = 1
-			r.Cases = []execution.CaseRunResult{{Index: 0, Status: "ok", Stdout: "hello"}}
+			r.Cases = []execution.CaseRunResult{{
+				Index:  0,
+				Status: "ok",
+				Stdout: "hello",
+			}}
 		}
 		return r
 	}
@@ -127,7 +156,11 @@ func TestAttemptFencingPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, route := range []struct{ path, user, role string }{
+		for _, route := range []struct {
+			path string
+			user string
+			role string
+		}{
 			{"/v1/code-submissions/" + s.ID.String(), s.UserID.String(), ""},
 			{"/v1/code-submissions/" + s.ID.String(), admin, "admin"},
 			{"/v1/me/code-submissions", s.UserID.String(), ""},
@@ -281,8 +314,10 @@ func TestAttemptFencingPostgres(t *testing.T) {
 		observed := usecase.NewCodeSubmissionService(store, policy).WithExecutionMetrics(metrics)
 		broken := usecase.NewCodeSubmissionService(rollbackAfterWrite{store}, policy).WithExecutionMetrics(metrics)
 		input := usecase.CodeSubmissionInput{
-			TaskVersionID: uuid.MustParse(task.TaskVersionID), IdempotencyKey: uuid.New(),
-			Language: domain.ProgrammingLanguagePython, SourceCode: "print(input())",
+			TaskVersionID:  uuid.MustParse(task.TaskVersionID),
+			IdempotencyKey: uuid.New(),
+			Language:       domain.ProgrammingLanguagePython,
+			SourceCode:     "print(input())",
 		}
 		actor, taskID := uuid.New(), uuid.MustParse(task.ID)
 		if _, err := broken.Submit(ctx, taskID, actor, input); err == nil {
@@ -366,9 +401,13 @@ func TestAttemptFencingPostgres(t *testing.T) {
 	})
 }
 
-type failingAttemptOutbox struct{ repository.Repository }
+type failingAttemptOutbox struct {
+	repository.Repository
+}
 
-type rollbackAfterWrite struct{ repository.Repository }
+type rollbackAfterWrite struct {
+	repository.Repository
+}
 
 func (r rollbackAfterWrite) WithinTransaction(ctx context.Context, fn func(repository.Repository) error) error {
 	return r.Repository.WithinTransaction(ctx, func(tx repository.Repository) error {
