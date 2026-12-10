@@ -67,6 +67,7 @@ func Register(router Router, tasksService *usecase.TaskService, submissionServic
 	router.HandleFunc("POST /v1/tasks/{id}/code-submissions", handler.submitCode)
 	router.HandleFunc("GET /v1/submissions/{id}", handler.getSubmission)
 	router.HandleFunc("GET /v1/code-submissions/{id}", handler.getCodeSubmission)
+	router.HandleFunc("GET /v1/code-submissions/{id}/source", handler.getCodeSubmissionSource)
 	router.HandleFunc("GET /v1/me/submissions", handler.listMySubmissions)
 	router.HandleFunc("GET /v1/me/code-submissions", handler.listMyCodeSubmissions)
 }
