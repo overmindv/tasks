@@ -21,7 +21,7 @@ func recordLearningOutcome(ctx context.Context, tx repository.Repository, versio
 	if version.TopicID != nil && *version.TopicID != uuid.Nil {
 		topics = append(topics, *version.TopicID)
 	}
-	at := time.Now().UTC()
+	at := time.Now().UTC().Truncate(time.Microsecond)
 
 	return tx.InsertLearningOutcome(ctx, domain.LearningOutcome{
 		EventID: uuid.New(), EventType: domain.LearningOutcomeTopic, SchemaVersion: 1,
