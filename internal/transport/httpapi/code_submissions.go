@@ -129,6 +129,7 @@ func parseCodeSubmission(w http.ResponseWriter, r *http.Request) (usecase.CodeSu
 		return usecase.CodeSubmissionInput{}, apperror.New(apperror.ValidationError, "ожидается multipart/form-data", http.StatusBadRequest)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxCodeSubmissionBody)
+	// #nosec G120 -- размер HTTP-запроса ограничен MaxBytesReader выше.
 	if err := r.ParseMultipartForm(domain.MaxSourceFileSize); err != nil {
 		return usecase.CodeSubmissionInput{}, apperror.New(apperror.InvalidSourceFile, "multipart-форма или файл превышают допустимый размер", http.StatusBadRequest)
 	}
@@ -138,11 +139,11 @@ func parseCodeSubmission(w http.ResponseWriter, r *http.Request) (usecase.CodeSu
 	if err := validateMultipartFields(r.MultipartForm); err != nil {
 		return usecase.CodeSubmissionInput{}, err
 	}
-	versionID, err := uuid.Parse(r.MultipartForm.Value["task_version_id"][0])
+	versionID, err := uuid.Parse(r.MultipartForm.Value[taskVersionField][0])
 	if err != nil {
 		return usecase.CodeSubmissionInput{}, apperror.New(apperror.ValidationError, "task_version_id должен быть UUID", http.StatusBadRequest)
 	}
-	idempotencyKey, err := uuid.Parse(r.MultipartForm.Value["idempotency_key"][0])
+	idempotencyKey, err := uuid.Parse(r.MultipartForm.Value[idempotencyKeyField][0])
 	if err != nil {
 		return usecase.CodeSubmissionInput{}, apperror.New(apperror.ValidationError, "idempotency_key должен быть UUID", http.StatusBadRequest)
 	}
@@ -153,7 +154,7 @@ func parseCodeSubmission(w http.ResponseWriter, r *http.Request) (usecase.CodeSu
 	if mode != domain.RunModeSamples && mode != domain.RunModeGraded {
 		return usecase.CodeSubmissionInput{}, apperror.New(apperror.ValidationError, "invalid run_mode", 400)
 	}
-	language := domain.ProgrammingLanguage(r.MultipartForm.Value["language"][0])
+	language := domain.ProgrammingLanguage(r.MultipartForm.Value[languageField][0])
 
 	// Файловый вариант: решение загружено файлом.
 	if len(r.MultipartForm.File["file"]) == 1 {
@@ -203,11 +204,11 @@ func parseCodeSubmission(w http.ResponseWriter, r *http.Request) (usecase.CodeSu
 // ровно один источник решения: файл либо введённый код.
 func validateMultipartFields(form *multipart.Form) error {
 	knownFields := map[string]struct{}{
-		"task_version_id": {},
-		"idempotency_key": {},
-		"language":        {},
-		"source_code":     {},
-		"run_mode":        {},
+		taskVersionField:    {},
+		idempotencyKeyField: {},
+		languageField:       {},
+		"source_code":       {},
+		"run_mode":          {},
 	}
 	for key, values := range form.Value {
 		if _, ok := knownFields[key]; !ok {
@@ -217,7 +218,7 @@ func validateMultipartFields(form *multipart.Form) error {
 			return apperror.New(apperror.ValidationError, "multipart-форма содержит пустое или повторяющееся поле", http.StatusBadRequest)
 		}
 	}
-	for _, key := range []string{"task_version_id", "idempotency_key", "language"} {
+	for _, key := range []string{taskVersionField, idempotencyKeyField, languageField} {
 		if len(form.Value[key]) != 1 {
 			return apperror.New(apperror.ValidationError, "task_version_id, idempotency_key и language обязательны", http.StatusBadRequest)
 		}

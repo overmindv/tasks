@@ -26,7 +26,7 @@ func RegisterPrivacy(router Router, service *usecase.PrivacyService, replayToken
 				if errors.Is(err, domain.ErrOutcomeSnapshot) {
 					status = http.StatusConflict
 				}
-				writeJSON(w, status, map[string]string{"error": "invalid_or_unavailable_snapshot"})
+				writeJSON(w, status, map[string]string{errorField: "invalid_or_unavailable_snapshot"})
 
 				return
 			}
@@ -43,7 +43,7 @@ func RegisterPrivacy(router Router, service *usecase.PrivacyService, replayToken
 				authorized = subtle.ConstantTimeCompare(actual[:], expected[:]) == 1
 			}
 			if !authorized {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+				writeJSON(w, http.StatusForbidden, map[string]string{errorField: "forbidden"})
 
 				return
 			}
