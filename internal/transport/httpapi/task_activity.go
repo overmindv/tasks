@@ -42,7 +42,10 @@ func RegisterTaskActivity(router Router, service *usecase.TaskActivityService, t
 	}
 
 	expected := sha256.Sum256([]byte(token))
-	routes := activityRoutes{service: service, logger: logger}
+	routes := activityRoutes{
+		service: service,
+		logger:  logger,
+	}
 	timed := http.TimeoutHandler(http.HandlerFunc(routes.changes), 5*time.Second,
 		`{"code":"SERVICE_UNAVAILABLE","message":"журнал публикаций временно недоступен"}`)
 	router.HandleFunc("GET /v1/internal/task-activity/changes", func(w http.ResponseWriter, r *http.Request) {
@@ -115,9 +118,15 @@ func (h activityRoutes) changes(w http.ResponseWriter, r *http.Request) {
 	changes := make([]activityChangeResponse, 0, len(page.Changes))
 	for _, change := range page.Changes {
 		response := activityChangeResponse{
-			Revision: change.Revision, EventType: change.EventType, IdentityConfirmed: change.IdentityConfirmed,
-			TaskID: change.TaskID, TaskVersionID: change.TaskVersionID,
-			Title: change.Title, TopicID: change.TopicID, TaskType: change.TaskType, Difficulty: change.Difficulty,
+			Revision:          change.Revision,
+			EventType:         change.EventType,
+			IdentityConfirmed: change.IdentityConfirmed,
+			TaskID:            change.TaskID,
+			TaskVersionID:     change.TaskVersionID,
+			Title:             change.Title,
+			TopicID:           change.TopicID,
+			TaskType:          change.TaskType,
+			Difficulty:        change.Difficulty,
 		}
 		if change.IdentityConfirmed {
 			occurredAt := change.OccurredAt.UTC()
@@ -127,7 +136,10 @@ func (h activityRoutes) changes(w http.ResponseWriter, r *http.Request) {
 		changes = append(changes, response)
 	}
 	writeJSON(w, http.StatusOK, activityPageResponse{
-		Watermark: page.Watermark, Through: page.Through, More: page.More, Changes: changes,
+		Watermark: page.Watermark,
+		Through:   page.Through,
+		More:      page.More,
+		Changes:   changes,
 	})
 }
 
@@ -148,7 +160,9 @@ func parseActivityQuery(raw string) (activityPageQuery, error) {
 			return activityPageQuery{}, bad
 		}
 	}
-	query := activityPageQuery{limit: defaultActivityPageLimit}
+	query := activityPageQuery{
+		limit: defaultActivityPageLimit,
+	}
 	if items, ok := values[activityParamWatermark]; ok {
 		watermark, err := activityRevision(items[0])
 		if err != nil {

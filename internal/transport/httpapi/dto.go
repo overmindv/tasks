@@ -179,7 +179,11 @@ func (input taskInput) domainInput() (domain.TaskInput, error) {
 		Options:             options,
 		Tags:                input.Tags,
 		Examples: lo.Map(input.Examples, func(example exampleInput, _ int) domain.TaskExample {
-			return domain.TaskExample{Input: example.Input, Output: example.Output, Explanation: example.Explanation}
+			return domain.TaskExample{
+				Input:       example.Input,
+				Output:      example.Output,
+				Explanation: example.Explanation,
+			}
 		}),
 		Constraints: input.Constraints,
 		Source:      taskSource(input.Source),
@@ -216,7 +220,11 @@ func responseTask(detail domain.TaskDetail, admin bool) taskResponse {
 		Options:          options,
 		Tags:             detail.Version.Tags,
 		Examples: lo.Map(detail.Version.Examples, func(example domain.TaskExample, _ int) exampleInput {
-			return exampleInput{Input: example.Input, Output: example.Output, Explanation: example.Explanation}
+			return exampleInput{
+				Input:       example.Input,
+				Output:      example.Output,
+				Explanation: example.Explanation,
+			}
 		}),
 		Constraints: detail.Version.Constraints,
 		Source:      sourceResponse(detail.Version.Source),
@@ -231,7 +239,12 @@ func taskSource(input *sourceInput) *domain.TaskSource {
 		return nil
 	}
 
-	return &domain.TaskSource{SourceID: input.SourceID, SourceName: input.SourceName, SourceURL: input.SourceURL, PublishedAt: input.PublishedAt}
+	return &domain.TaskSource{
+		SourceID:    input.SourceID,
+		SourceName:  input.SourceName,
+		SourceURL:   input.SourceURL,
+		PublishedAt: input.PublishedAt,
+	}
 }
 
 // sourceResponse преобразует доменную атрибуцию в transport DTO.
@@ -240,7 +253,12 @@ func sourceResponse(source *domain.TaskSource) *sourceInput {
 		return nil
 	}
 
-	return &sourceInput{SourceID: source.SourceID, SourceName: source.SourceName, SourceURL: source.SourceURL, PublishedAt: source.PublishedAt}
+	return &sourceInput{
+		SourceID:    source.SourceID,
+		SourceName:  source.SourceName,
+		SourceURL:   source.SourceURL,
+		PublishedAt: source.PublishedAt,
+	}
 }
 
 // responseTaskSummary преобразует доменную задачу в элемент списка.
@@ -288,7 +306,14 @@ func responseCodeSubmission(submission domain.CodeSubmission) codeSubmissionResp
 	}
 	tests := make([]executionTestResponse, 0, len(submission.Tests))
 	for _, test := range submission.Tests {
-		tests = append(tests, executionTestResponse{TestID: test.TestID, Verdict: test.Verdict, Stdout: test.Stdout, Stderr: test.Stderr, DurationMS: test.DurationMS, MemoryBytes: test.MemoryBytes})
+		tests = append(tests, executionTestResponse{
+			TestID:      test.TestID,
+			Verdict:     test.Verdict,
+			Stdout:      test.Stdout,
+			Stderr:      test.Stderr,
+			DurationMS:  test.DurationMS,
+			MemoryBytes: test.MemoryBytes,
+		})
 	}
 
 	return codeSubmissionResponse{

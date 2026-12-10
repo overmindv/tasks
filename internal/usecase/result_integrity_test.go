@@ -13,7 +13,13 @@ import (
 func TestResultIntegrity(t *testing.T) {
 	t.Parallel()
 
-	expected := []domain.TaskExample{{Input: "a", Output: "1"}, {Input: "b", Output: "2"}}
+	expected := []domain.TaskExample{{
+		Input:  "a",
+		Output: "1",
+	}, {
+		Input:  "b",
+		Output: "2",
+	}}
 	tests := []struct {
 		name   string
 		mutate func(*execution.RunResult)
@@ -30,7 +36,11 @@ func TestResultIntegrity(t *testing.T) {
 		{"run failure", func(r *execution.RunResult) { r.Status = "internal_error" }, domain.ExecutionVerdictInfrastructureError},
 		{"run timeout", func(r *execution.RunResult) { r.Status = "tle" }, domain.ExecutionVerdictTimeLimitExceeded},
 		{"run checker", func(r *execution.RunResult) { r.Status = "invalid_request" }, domain.ExecutionVerdictCheckerError},
-		{"error with ok", func(r *execution.RunResult) { r.Error = &execution.RunError{Code: "broken"} }, domain.ExecutionVerdictInfrastructureError},
+		{"error with ok", func(r *execution.RunResult) {
+			r.Error = &execution.RunError{
+				Code: "broken",
+			}
+		}, domain.ExecutionVerdictInfrastructureError},
 		{"signal", func(r *execution.RunResult) { s := "SIGKILL"; r.Cases[1].Signal = &s }, domain.ExecutionVerdictRuntimeError},
 		{"truncated", func(r *execution.RunResult) { r.Cases[1].Truncated = true }, domain.ExecutionVerdictOutputLimitExceeded},
 		{"wrong answer", func(r *execution.RunResult) { r.Cases[1].Stdout = "3" }, domain.ExecutionVerdictWrongAnswer},
@@ -39,7 +49,21 @@ func TestResultIntegrity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			r := execution.RunResult{Status: "ok", Summary: execution.ResultSummary{CasesTotal: 2}, Cases: []execution.CaseRunResult{{Index: 0, Status: "ok", Stdout: "1"}, {Index: 1, Status: "ok", Stdout: "2"}}}
+			r := execution.RunResult{
+				Status: "ok",
+				Summary: execution.ResultSummary{
+					CasesTotal: 2,
+				},
+				Cases: []execution.CaseRunResult{{
+					Index:  0,
+					Status: "ok",
+					Stdout: "1",
+				}, {
+					Index:  1,
+					Status: "ok",
+					Stdout: "2",
+				}},
+			}
 			tt.mutate(&r)
 			got, _, _ := verdictFromRunResult(r, expected)
 			if got != tt.want {
@@ -52,8 +76,21 @@ func TestResultIntegrity(t *testing.T) {
 func TestRunFailureCannotMaskCaseInfrastructureError(t *testing.T) {
 	t.Parallel()
 
-	r := execution.RunResult{Status: "runtime_error", Summary: execution.ResultSummary{CasesTotal: 1, CasesWithError: 1}, Cases: []execution.CaseRunResult{{Index: 0, Status: "internal_error"}}}
-	got, _, _ := verdictFromRunResult(r, []domain.TaskExample{{Input: "a", Output: "1"}})
+	r := execution.RunResult{
+		Status: "runtime_error",
+		Summary: execution.ResultSummary{
+			CasesTotal:     1,
+			CasesWithError: 1,
+		},
+		Cases: []execution.CaseRunResult{{
+			Index:  0,
+			Status: "internal_error",
+		}},
+	}
+	got, _, _ := verdictFromRunResult(r, []domain.TaskExample{{
+		Input:  "a",
+		Output: "1",
+	}})
 	if got != domain.ExecutionVerdictInfrastructureError {
 		t.Fatalf("got %s", got)
 	}
@@ -116,15 +153,34 @@ func TestResultWrongUserIsRejected(t *testing.T) {
 func TestSolutionOutputCannotForgeAccepted(t *testing.T) {
 	t.Parallel()
 
-	expected := []domain.TaskExample{{Input: "probe\n", Output: "TRUSTED_EXPECTED_42\n"}}
+	expected := []domain.TaskExample{{
+		Input:  "probe\n",
+		Output: "TRUSTED_EXPECTED_42\n",
+	}}
 	for _, output := range []string{"harness overwritten\n", `{"status":"passed","tests_passed":100}`, "", "expected unavailable\n"} {
-		result := execution.RunResult{Status: "ok", Summary: execution.ResultSummary{CasesTotal: 1}, Cases: []execution.CaseRunResult{{Index: 0, Status: "ok", Stdout: output}}}
+		result := execution.RunResult{
+			Status: "ok",
+			Summary: execution.ResultSummary{
+				CasesTotal: 1,
+			},
+			Cases: []execution.CaseRunResult{{
+				Index:  0,
+				Status: "ok",
+				Stdout: output,
+			}},
+		}
 		verdict, _, _ := verdictFromRunResult(result, expected)
 		if verdict != domain.ExecutionVerdictWrongAnswer {
 			t.Fatalf("untrusted output accepted: %s", verdict)
 		}
 	}
-	result := execution.RunResult{Status: "invalid_request", Error: &execution.RunError{Code: "checker_error", Retryable: false}}
+	result := execution.RunResult{
+		Status: "invalid_request",
+		Error: &execution.RunError{
+			Code:      "checker_error",
+			Retryable: false,
+		},
+	}
 	verdict, _, _ := verdictFromRunResult(result, expected)
 	if verdict != domain.ExecutionVerdictCheckerError {
 		t.Fatalf("protocol error misclassified: %s", verdict)

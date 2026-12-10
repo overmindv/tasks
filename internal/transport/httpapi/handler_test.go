@@ -116,7 +116,12 @@ func newHandlerRepository() (*handlerRepository, uuid.UUID, uuid.UUID) {
 				TaskType:      domain.TaskTypeSingleChoice,
 				Difficulty:    domain.DifficultyEasy,
 				Options: []domain.TaskOption{
-					{ID: optionID, TaskVersionID: versionID, Text: "200", IsCorrect: true},
+					{
+						ID:            optionID,
+						TaskVersionID: versionID,
+						Text:          "200",
+						IsCorrect:     true,
+					},
 				},
 			},
 		},

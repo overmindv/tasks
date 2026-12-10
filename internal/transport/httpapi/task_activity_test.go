@@ -114,12 +114,33 @@ func TestTaskActivityReturnsWatermarkPage(t *testing.T) {
 	taskType := "single_choice"
 	difficulty := "easy"
 	versionID := uuid.New()
-	store := &activityReadStore{watermark: 3, changes: []domain.TaskActivityChange{
-		{Revision: 1, EventID: uuid.New(), TaskID: uuid.New(), EventType: domain.TaskActivityPublished},
-		{Revision: 2, EventID: uuid.New(), TaskID: uuid.New(), EventType: domain.TaskActivityPublished},
-		{Revision: 3, EventID: uuid.New(), TaskID: uuid.New(), TaskVersionID: &versionID,
-			EventType: domain.TaskActivityPublished, Title: &title, TaskType: &taskType, Difficulty: &difficulty},
-	}}
+	store := &activityReadStore{
+		watermark: 3,
+		changes: []domain.TaskActivityChange{
+			{
+				Revision:  1,
+				EventID:   uuid.New(),
+				TaskID:    uuid.New(),
+				EventType: domain.TaskActivityPublished,
+			},
+			{
+				Revision:  2,
+				EventID:   uuid.New(),
+				TaskID:    uuid.New(),
+				EventType: domain.TaskActivityPublished,
+			},
+			{
+				Revision:      3,
+				EventID:       uuid.New(),
+				TaskID:        uuid.New(),
+				TaskVersionID: &versionID,
+				EventType:     domain.TaskActivityPublished,
+				Title:         &title,
+				TaskType:      &taskType,
+				Difficulty:    &difficulty,
+			},
+		},
+	}
 	router := activityRouter(t, store, strings.Repeat("x", 32))
 
 	req := httptest.NewRequest(http.MethodGet, activityEndpoint+"?limit=2", nil)

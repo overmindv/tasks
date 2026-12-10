@@ -136,7 +136,12 @@ func (s SuiteDefinition) Manifest(id uuid.UUID, version string) ([]byte, string)
 	for i, c := range s.Cases {
 		inputs[i] = c.Input
 	}
-	payload, _ := json.Marshal(InputManifest{SchemaVersion: "sandbox.inputs.v1", SuiteID: id.String(), Version: version, Inputs: inputs})
+	payload, _ := json.Marshal(InputManifest{
+		SchemaVersion: "sandbox.inputs.v1",
+		SuiteID:       id.String(),
+		Version:       version,
+		Inputs:        inputs,
+	})
 	sum := sha256.Sum256(payload)
 
 	return payload, hex.EncodeToString(sum[:])

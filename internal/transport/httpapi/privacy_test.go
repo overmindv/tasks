@@ -11,17 +11,24 @@ import (
 	"github.com/overmindv/tasks/internal/usecase"
 )
 
-type replayHTTPFixture struct{ usecase.PrivacyStore }
+type replayHTTPFixture struct {
+	usecase.PrivacyStore
+}
 
 func (replayHTTPFixture) OutcomeManifest(context.Context, int64, int64) (domain.OutcomeManifest, error) {
-	return domain.OutcomeManifest{Watermark: 5, PrivacyEpoch: 1}, nil
+	return domain.OutcomeManifest{
+		Watermark:    5,
+		PrivacyEpoch: 1,
+	}, nil
 }
 func TestPrivacyReplayRequiresDedicatedToken(t *testing.T) {
 	t.Parallel()
 	token := strings.Repeat("r", 32)
 	privacy := strings.Repeat("p", 32)
 	mux := http.NewServeMux()
-	RegisterPrivacy(mux, &usecase.PrivacyService{PrivacyStore: replayHTTPFixture{}}, token, privacy)
+	RegisterPrivacy(mux, &usecase.PrivacyService{
+		PrivacyStore: replayHTTPFixture{},
+	}, token, privacy)
 	for _, tc := range []struct {
 		auth   string
 		status int

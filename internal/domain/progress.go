@@ -56,10 +56,15 @@ type ProgressAccumulator struct {
 
 func NewProgressAccumulator(userID uuid.UUID, public bool, now time.Time) *ProgressAccumulator {
 	return &ProgressAccumulator{
-		summary: ProgressSummary{UserID: userID.String(), Public: public},
-		seen:    make(map[uuid.UUID]bool), days: make(map[string]int),
-		acceptedDays: make(map[string]int), difficulty: make(map[string]int),
-		now: now.UTC(),
+		summary: ProgressSummary{
+			UserID: userID.String(),
+			Public: public,
+		},
+		seen:         make(map[uuid.UUID]bool),
+		days:         make(map[string]int),
+		acceptedDays: make(map[string]int),
+		difficulty:   make(map[string]int),
+		now:          now.UTC(),
 	}
 }
 
@@ -99,12 +104,25 @@ func (p *ProgressAccumulator) Summary() ProgressSummary {
 	result.Daily = make([]ProgressDay, 0, 30)
 	for i := 29; i >= 0; i-- {
 		date := today.AddDate(0, 0, -i).Format("2006-01-02")
-		result.Daily = append(result.Daily, ProgressDay{Date: date, Attempts: p.days[date], Accepted: p.acceptedDays[date]})
+		result.Daily = append(result.Daily, ProgressDay{
+			Date:     date,
+			Attempts: p.days[date],
+			Accepted: p.acceptedDays[date],
+		})
 	}
 	result.ByDifficulty = []ProgressDifficulty{
-		{Difficulty: string(DifficultyEasy), Solved: p.difficulty[string(DifficultyEasy)]},
-		{Difficulty: string(DifficultyMedium), Solved: p.difficulty[string(DifficultyMedium)]},
-		{Difficulty: string(DifficultyHard), Solved: p.difficulty[string(DifficultyHard)]},
+		{
+			Difficulty: string(DifficultyEasy),
+			Solved:     p.difficulty[string(DifficultyEasy)],
+		},
+		{
+			Difficulty: string(DifficultyMedium),
+			Solved:     p.difficulty[string(DifficultyMedium)],
+		},
+		{
+			Difficulty: string(DifficultyHard),
+			Solved:     p.difficulty[string(DifficultyHard)],
+		},
 	}
 
 	return result

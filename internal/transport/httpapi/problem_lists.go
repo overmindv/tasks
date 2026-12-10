@@ -110,8 +110,10 @@ func (h *Handler) writeProblemListDetail(w http.ResponseWriter, r *http.Request,
 		PendingCandidates:   pendingCandidates,
 		Members: lo.Map(detail.Members, func(item domain.ProblemListMember, _ int) problemListMemberResponse {
 			return problemListMemberResponse{
-				TaskID: item.TaskID.String(), Title: item.Title,
-				Difficulty: string(item.Difficulty), Status: string(item.Status),
+				TaskID:     item.TaskID.String(),
+				Title:      item.Title,
+				Difficulty: string(item.Difficulty),
+				Status:     string(item.Status),
 			}
 		}),
 	}
@@ -121,7 +123,13 @@ func (h *Handler) writeProblemListDetail(w http.ResponseWriter, r *http.Request,
 // responseProblemList преобразует доменный список в административный DTO.
 func responseProblemList(item domain.ProblemList, memberCount int) problemListResponse {
 	return problemListResponse{
-		ID: item.ID.String(), Name: item.Name, SourceID: item.SourceID, SourceURL: item.SourceURL,
-		Truncated: item.Truncated, MemberCount: memberCount, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
+		ID:          item.ID.String(),
+		Name:        item.Name,
+		SourceID:    item.SourceID,
+		SourceURL:   item.SourceURL,
+		Truncated:   item.Truncated,
+		MemberCount: memberCount,
+		CreatedAt:   item.CreatedAt,
+		UpdatedAt:   item.UpdatedAt,
 	}
 }

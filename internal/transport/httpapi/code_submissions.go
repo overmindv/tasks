@@ -79,7 +79,9 @@ func (h *Handler) getCodeSubmissionSource(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Source string `json:"source_code"`
-	}{Source: source})
+	}{
+		Source: source,
+	})
 }
 
 // listMyCodeSubmissions возвращает историю запусков текущего пользователя.

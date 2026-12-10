@@ -64,13 +64,15 @@ func (p *publisherStub) Publish(_ context.Context, topic, key string, payload []
 // TestOutboxDispatcherConfirmsBrokerAck проверяет удаление outbox только после успешной публикации.
 func TestOutboxDispatcherConfirmsBrokerAck(t *testing.T) {
 	t.Parallel()
-	repo := &outboxRepository{message: domain.OutboxMessage{
-		ID:          uuid.New(),
-		AggregateID: uuid.New(),
-		Topic:       "requests",
-		MessageKey:  uuid.NewString(),
-		Payload:     []byte(`{"event_type":"code_execution.requested"}`),
-	}}
+	repo := &outboxRepository{
+		message: domain.OutboxMessage{
+			ID:          uuid.New(),
+			AggregateID: uuid.New(),
+			Topic:       "requests",
+			MessageKey:  uuid.NewString(),
+			Payload:     []byte(`{"event_type":"code_execution.requested"}`),
+		},
+	}
 	publisher := &publisherStub{}
 	dispatcher := NewOutboxDispatcher(repo, publisher, time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := dispatcher.dispatch(context.Background()); err != nil {
@@ -84,15 +86,19 @@ func TestOutboxDispatcherConfirmsBrokerAck(t *testing.T) {
 // TestOutboxDispatcherReleasesFailedPublish проверяет retry вместо ложного подтверждения.
 func TestOutboxDispatcherReleasesFailedPublish(t *testing.T) {
 	t.Parallel()
-	repo := &outboxRepository{message: domain.OutboxMessage{
-		ID:            uuid.New(),
-		AggregateID:   uuid.New(),
-		Topic:         "requests",
-		MessageKey:    uuid.NewString(),
-		Payload:       []byte(`{}`),
-		CorrelationID: uuid.New(),
-	}}
-	publisher := &publisherStub{err: errors.New("broker unavailable: PRIVATE_PAYLOAD")}
+	repo := &outboxRepository{
+		message: domain.OutboxMessage{
+			ID:            uuid.New(),
+			AggregateID:   uuid.New(),
+			Topic:         "requests",
+			MessageKey:    uuid.NewString(),
+			Payload:       []byte(`{}`),
+			CorrelationID: uuid.New(),
+		},
+	}
+	publisher := &publisherStub{
+		err: errors.New("broker unavailable: PRIVATE_PAYLOAD"),
+	}
 	var logs bytes.Buffer
 	dispatcher := NewOutboxDispatcher(repo, publisher, time.Second, slog.New(slog.NewJSONHandler(&logs, nil)))
 	if err := dispatcher.dispatch(context.Background()); err != nil {

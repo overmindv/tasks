@@ -32,12 +32,44 @@ func TestEditorialExecution(t *testing.T) {
 			t.Parallel()
 			base, old, id, v := newCodeSubmissionService()
 			base.task.Status = domain.TaskStatusDraft
-			r := &editorialRepository{base, &domain.PublishedSuite{Reference: domain.SuiteReference{ID: uuid.New(), Version: "1", ChecksumSHA256: strings.Repeat("a", 64)}, Definition: domain.SuiteDefinition{Language: "python", LanguageVersion: "3.12", Checker: "exact", Limits: domain.SuiteLimits{CPUms: 1000, Wallms: 2000, MemoryMB: 64, PIDs: 32, StdoutBytes: 32768, StderrBytes: 32768, WorkspaceBytes: 1048576}, Cases: []domain.SuiteCase{{ID: "secret", Input: "hello", Output: "hello", Hidden: true}}}}}
+			r := &editorialRepository{base, &domain.PublishedSuite{
+				Reference: domain.SuiteReference{
+					ID:             uuid.New(),
+					Version:        "1",
+					ChecksumSHA256: strings.Repeat("a", 64),
+				},
+				Definition: domain.SuiteDefinition{
+					Language:        "python",
+					LanguageVersion: "3.12",
+					Checker:         "exact",
+					Limits: domain.SuiteLimits{
+						CPUms:          1000,
+						Wallms:         2000,
+						MemoryMB:       64,
+						PIDs:           32,
+						StdoutBytes:    32768,
+						StderrBytes:    32768,
+						WorkspaceBytes: 1048576,
+					},
+					Cases: []domain.SuiteCase{{
+						ID:     "secret",
+						Input:  "hello",
+						Output: "hello",
+						Hidden: true,
+					}},
+				},
+			}}
 			policy := old.policy
 			policy.LearningOutcomes = true
 			svc := NewCodeSubmissionService(r, policy)
 			actor := uuid.New()
-			input := CodeSubmissionInput{TaskVersionID: v, IdempotencyKey: uuid.New(), Language: "python", SourceCode: "print(input())", RunMode: domain.RunModeEditorial}
+			input := CodeSubmissionInput{
+				TaskVersionID:  v,
+				IdempotencyKey: uuid.New(),
+				Language:       "python",
+				SourceCode:     "print(input())",
+				RunMode:        domain.RunModeEditorial,
+			}
 			if _, err := svc.Submit(context.Background(), id, actor, input); err == nil {
 				t.Fatal("student selected editorial")
 			}
@@ -71,8 +103,33 @@ func TestEditorialExecution(t *testing.T) {
 			if safe, err := svc.GetEditorial(context.Background(), submitted.ID, actor, true); err != nil || safe.SourceCode != "" {
 				t.Fatal("admin polling failed or leaked source")
 			}
-			result := execution.RunResult{SchemaVersion: execution.ResultSchemaVersion, SubmissionID: submitted.ID.String(), AttemptID: submitted.ExecutionID.String(), TaskID: id.String(), UserID: actor.String(), Status: "ok", CreatedAt: time.Now(), EvaluationContext: &execution.EvaluationContext{TaskVersionID: v.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})}, Summary: execution.ResultSummary{CasesTotal: 1}, Cases: []execution.CaseRunResult{{Index: 0, Status: "ok", Stdout: output, Stderr: "private"}}}
-			metadata := ExecutionMessageMetadata{Topic: "results", Offset: 1, PayloadSHA256: strings.Repeat("a", 64)}
+			result := execution.RunResult{
+				SchemaVersion: execution.ResultSchemaVersion,
+				SubmissionID:  submitted.ID.String(),
+				AttemptID:     submitted.ExecutionID.String(),
+				TaskID:        id.String(),
+				UserID:        actor.String(),
+				Status:        "ok",
+				CreatedAt:     time.Now(),
+				EvaluationContext: &execution.EvaluationContext{
+					TaskVersionID: v.String(),
+					SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+				},
+				Summary: execution.ResultSummary{
+					CasesTotal: 1,
+				},
+				Cases: []execution.CaseRunResult{{
+					Index:  0,
+					Status: "ok",
+					Stdout: output,
+					Stderr: "private",
+				}},
+			}
+			metadata := ExecutionMessageMetadata{
+				Topic:         "results",
+				Offset:        1,
+				PayloadSHA256: strings.Repeat("a", 64),
+			}
 			if err := svc.HandleRunResult(context.Background(), metadata, result); err != nil {
 				t.Fatal(err)
 			}

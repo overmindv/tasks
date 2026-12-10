@@ -32,11 +32,16 @@ type SubmissionService struct {
 
 // NewSubmissionService создаёт use-case сервис решений.
 func NewSubmissionService(store repository.Repository) *SubmissionService {
-	return &SubmissionService{repository: store}
+	return &SubmissionService{
+		repository: store,
+	}
 }
 
 func NewSubmissionServiceWithOutcomes(store repository.Repository) *SubmissionService {
-	return &SubmissionService{repository: store, learningOutcomes: true}
+	return &SubmissionService{
+		repository:       store,
+		learningOutcomes: true,
+	}
 }
 
 // Submit проверяет ответ по указанной версии и сохраняет результат.

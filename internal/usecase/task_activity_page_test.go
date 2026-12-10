@@ -37,7 +37,10 @@ func activityChanges(revisions ...int64) []domain.TaskActivityChange {
 	changes := make([]domain.TaskActivityChange, 0, len(revisions))
 	for _, revision := range revisions {
 		changes = append(changes, domain.TaskActivityChange{
-			Revision: revision, EventID: uuid.New(), TaskID: uuid.New(), EventType: domain.TaskActivityPublished,
+			Revision:  revision,
+			EventID:   uuid.New(),
+			TaskID:    uuid.New(),
+			EventType: domain.TaskActivityPublished,
 		})
 	}
 
@@ -47,7 +50,10 @@ func activityChanges(revisions ...int64) []domain.TaskActivityChange {
 func TestTaskActivityChangesPagesOnWatermark(t *testing.T) {
 	t.Parallel()
 
-	service := NewTaskActivityService(&taskActivityStoreStub{watermark: 3, changes: activityChanges(1, 2, 3)})
+	service := NewTaskActivityService(&taskActivityStoreStub{
+		watermark: 3,
+		changes:   activityChanges(1, 2, 3),
+	})
 	page, err := service.Changes(t.Context(), nil, 0, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +74,9 @@ func TestTaskActivityChangesPagesOnWatermark(t *testing.T) {
 func TestTaskActivityChangesRejectsInvalidPage(t *testing.T) {
 	t.Parallel()
 
-	service := NewTaskActivityService(&taskActivityStoreStub{watermark: 3})
+	service := NewTaskActivityService(&taskActivityStoreStub{
+		watermark: 3,
+	})
 	watermark := int64(2)
 	for _, tc := range []struct {
 		name      string
@@ -76,12 +84,35 @@ func TestTaskActivityChangesRejectsInvalidPage(t *testing.T) {
 		after     int64
 		limit     int
 	}{
-		{name: "after выше watermark", after: 4, limit: 10},
-		{name: "watermark ниже after", requested: &watermark, after: 3, limit: 10},
-		{name: "watermark выше текущего", requested: new(int64(9)), limit: 10},
-		{name: "нулевой limit", limit: 0},
-		{name: "limit больше максимума", limit: MaxTaskActivityPage + 1},
-		{name: "отрицательный after", after: -1, limit: 10},
+		{
+			name:  "after выше watermark",
+			after: 4,
+			limit: 10,
+		},
+		{
+			name:      "watermark ниже after",
+			requested: &watermark,
+			after:     3,
+			limit:     10,
+		},
+		{
+			name:      "watermark выше текущего",
+			requested: new(int64(9)),
+			limit:     10,
+		},
+		{
+			name:  "нулевой limit",
+			limit: 0,
+		},
+		{
+			name:  "limit больше максимума",
+			limit: MaxTaskActivityPage + 1,
+		},
+		{
+			name:  "отрицательный after",
+			after: -1,
+			limit: 10,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

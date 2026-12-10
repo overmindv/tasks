@@ -32,7 +32,9 @@ type outcomeRollback struct {
 
 func (r *outcomeRollback) WithinTransaction(ctx context.Context, fn func(repository.Repository) error) error {
 	return r.Repository.WithinTransaction(ctx, func(tx repository.Repository) error {
-		nested := &outcomeRollback{Repository: tx}
+		nested := &outcomeRollback{
+			Repository: tx,
+		}
 		err := fn(nested)
 		r.aggregateID = nested.aggregateID
 		return err
@@ -112,11 +114,28 @@ func TestLearningOutcomeChoiceTransaction(t *testing.T) {
 	store := postgresadapter.New(pool)
 	tasks := usecase.NewTaskService(store)
 	author, learner, topic, nextTopic := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	in := domain.TaskInput{TopicID: &topic, Title: "Choice", Statement: "Choose an answer", TaskType: domain.TaskTypeSingleChoice, Difficulty: domain.DifficultyMedium,
-		Options: []domain.OptionInput{{Text: "Wrong"}, {Text: "Answer", IsCorrect: true}}}
+	in := domain.TaskInput{
+		TopicID:    &topic,
+		Title:      "Choice",
+		Statement:  "Choose an answer",
+		TaskType:   domain.TaskTypeSingleChoice,
+		Difficulty: domain.DifficultyMedium,
+		Options: []domain.OptionInput{{
+			Text: "Wrong",
+		}, {
+			Text:      "Answer",
+			IsCorrect: true,
+		}},
+	}
 	task := publishOutcomeFixture(t, tasks, author, in)
-	pick := usecase.SubmitInput{TaskVersionID: task.Version.ID, IdempotencyKey: uuid.New(), SelectedOptionIDs: []uuid.UUID{task.Version.Options[0].ID}}
-	failing := &outcomeRollback{Repository: store}
+	pick := usecase.SubmitInput{
+		TaskVersionID:     task.Version.ID,
+		IdempotencyKey:    uuid.New(),
+		SelectedOptionIDs: []uuid.UUID{task.Version.Options[0].ID},
+	}
+	failing := &outcomeRollback{
+		Repository: store,
+	}
 	if _, err := usecase.NewSubmissionServiceWithOutcomes(failing).Submit(ctx, task.Task.ID, learner, pick); !errors.Is(err, errOutcomeRollback) {
 		t.Fatal("outbox failure did not abort choice submission:", err)
 	}
@@ -156,7 +175,11 @@ func TestLearningOutcomeChoiceTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pick = usecase.SubmitInput{TaskVersionID: next.Version.ID, IdempotencyKey: uuid.New(), SelectedOptionIDs: []uuid.UUID{next.Version.Options[1].ID}}
+	pick = usecase.SubmitInput{
+		TaskVersionID:     next.Version.ID,
+		IdempotencyKey:    uuid.New(),
+		SelectedOptionIDs: []uuid.UUID{next.Version.Options[1].ID},
+	}
 	seedLegacyPublication(t, task.Task.ID, author)
 	nextEvent := readOutcome(t, pool, submit(learner).ID)
 	if nextEvent.Payload.FirstIndependentAttempt || nextEvent.Payload.TaskVersionID != next.Version.ID ||
@@ -176,8 +199,16 @@ func TestLearningOutcomeGradedCompletion(t *testing.T) {
 	store := postgresadapter.New(pool)
 	author, learner, topic := uuid.New(), uuid.New(), uuid.New()
 	task := publishOutcomeFixture(t, usecase.NewTaskService(store), author,
-		domain.TaskInput{TopicID: &topic, Title: "Code", Statement: "Echo", TaskType: domain.TaskTypeProgramming,
-			Examples: []domain.TaskExample{{Input: "hello", Output: "hello"}}})
+		domain.TaskInput{
+			TopicID:   &topic,
+			Title:     "Code",
+			Statement: "Echo",
+			TaskType:  domain.TaskTypeProgramming,
+			Examples: []domain.TaskExample{{
+				Input:  "hello",
+				Output: "hello",
+			}},
+		})
 	suites := usecase.NewSuiteService(store, &suiteObjectStore{})
 	draft, err := suites.Create(ctx, task.Task.ID, task.Version.ID, suiteDefinition())
 	if err != nil {
@@ -187,14 +218,24 @@ func TestLearningOutcomeGradedCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := usecase.CodeExecutionPolicy{LearningOutcomes: true, RequestsTopic: "requests", MaxAttempts: 1, RetryGrace: time.Minute,
-		TimeLimit: time.Second, MemoryLimitBytes: 64 << 20}
+	policy := usecase.CodeExecutionPolicy{
+		LearningOutcomes: true,
+		RequestsTopic:    "requests",
+		MaxAttempts:      1,
+		RetryGrace:       time.Minute,
+		TimeLimit:        time.Second,
+		MemoryLimitBytes: 64 << 20,
+	}
 	seedLegacyPublication(t, task.Task.ID, author)
 	code := usecase.NewCodeSubmissionService(store, policy)
 	submit := func(mode domain.RunMode) domain.CodeSubmission {
 		t.Helper()
 		s, err := code.Submit(ctx, task.Task.ID, learner, usecase.CodeSubmissionInput{
-			TaskVersionID: published.TaskVersionID, IdempotencyKey: uuid.New(), Language: "python", SourceCode: "print(input())", RunMode: mode,
+			TaskVersionID:  published.TaskVersionID,
+			IdempotencyKey: uuid.New(),
+			Language:       "python",
+			SourceCode:     "print(input())",
+			RunMode:        mode,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -206,19 +247,37 @@ func TestLearningOutcomeGradedCompletion(t *testing.T) {
 		if s.RunMode == domain.RunModeGraded {
 			inputs = append(inputs, "PRIVATE_INPUT")
 		}
-		r := execution.RunResult{SchemaVersion: execution.ResultSchemaVersion, SubmissionID: s.ID.String(), TaskID: s.TaskID.String(),
-			AttemptID: s.ExecutionID.String(), Status: status, CreatedAt: time.Now().UTC(),
-			EvaluationContext: &execution.EvaluationContext{TaskVersionID: s.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256(inputs)}}
+		r := execution.RunResult{
+			SchemaVersion: execution.ResultSchemaVersion,
+			SubmissionID:  s.ID.String(),
+			TaskID:        s.TaskID.String(),
+			AttemptID:     s.ExecutionID.String(),
+			Status:        status,
+			CreatedAt:     time.Now().UTC(),
+			EvaluationContext: &execution.EvaluationContext{
+				TaskVersionID: s.TaskVersionID.String(),
+				SuiteSHA256:   execution.InputSuiteSHA256(inputs),
+			},
+		}
 		if status == execution.ResultStatusOK {
 			for i, input := range inputs {
-				r.Cases = append(r.Cases, execution.CaseRunResult{Index: i, Status: status, Stdout: input, Stderr: input})
+				r.Cases = append(r.Cases, execution.CaseRunResult{
+					Index:  i,
+					Status: status,
+					Stdout: input,
+					Stderr: input,
+				})
 			}
 			r.Summary.CasesTotal = len(r.Cases)
 		}
 		return r
 	}
 	meta := func(s domain.CodeSubmission, offset int64) usecase.ExecutionMessageMetadata {
-		return usecase.ExecutionMessageMetadata{Topic: s.ID.String(), Offset: offset, PayloadSHA256: strings.Repeat("1", 64)}
+		return usecase.ExecutionMessageMetadata{
+			Topic:         s.ID.String(),
+			Offset:        offset,
+			PayloadSHA256: strings.Repeat("1", 64),
+		}
 	}
 	sample := submit(domain.RunModeSamples)
 	if err := code.HandleRunResult(ctx, meta(sample, 1), result(sample, execution.ResultStatusOK)); err != nil {
@@ -236,7 +295,9 @@ func TestLearningOutcomeGradedCompletion(t *testing.T) {
 	outcomeCount(t, pool, infra.ID, 0)
 
 	first := submit(domain.RunModeGraded)
-	failing := usecase.NewCodeSubmissionService(&outcomeRollback{Repository: store}, policy)
+	failing := usecase.NewCodeSubmissionService(&outcomeRollback{
+		Repository: store,
+	}, policy)
 	if err := failing.HandleRunResult(ctx, meta(first, 1), result(first, execution.ResultStatusOK)); !errors.Is(err, errOutcomeRollback) {
 		t.Fatal("outbox failure did not abort completion:", err)
 	}
@@ -293,8 +354,18 @@ func BenchmarkLearningOutcomeChoice(b *testing.B) {
 	store := postgresadapter.New(pool)
 	author, learner, topic := uuid.New(), uuid.New(), uuid.New()
 	task := publishOutcomeFixture(b, usecase.NewTaskService(store), author,
-		domain.TaskInput{TopicID: &topic, Title: "Choice", Statement: "Choose an answer", TaskType: domain.TaskTypeSingleChoice,
-			Options: []domain.OptionInput{{Text: "Wrong"}, {Text: "Answer", IsCorrect: true}}})
+		domain.TaskInput{
+			TopicID:   &topic,
+			Title:     "Choice",
+			Statement: "Choose an answer",
+			TaskType:  domain.TaskTypeSingleChoice,
+			Options: []domain.OptionInput{{
+				Text: "Wrong",
+			}, {
+				Text:      "Answer",
+				IsCorrect: true,
+			}},
+		})
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO submissions (user_id, task_id, task_version_id, idempotency_key, request_hash, verdict)
 		SELECT $1, $2, $3, gen_random_uuid(), 'bench', 'wrong_answer' FROM generate_series(1, 50000)`, learner, task.Task.ID, task.Version.ID); err != nil {
@@ -312,7 +383,10 @@ func BenchmarkLearningOutcomeChoice(b *testing.B) {
 			if tc.enabled {
 				svc = usecase.NewSubmissionServiceWithOutcomes(store)
 			}
-			input := usecase.SubmitInput{TaskVersionID: task.Version.ID, SelectedOptionIDs: []uuid.UUID{task.Version.Options[1].ID}}
+			input := usecase.SubmitInput{
+				TaskVersionID:     task.Version.ID,
+				SelectedOptionIDs: []uuid.UUID{task.Version.Options[1].ID},
+			}
 			for b.Loop() {
 				input.IdempotencyKey = uuid.New()
 				if _, err := svc.Submit(b.Context(), task.Task.ID, learner, input); err != nil {

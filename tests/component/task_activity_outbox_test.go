@@ -36,7 +36,10 @@ func TestTaskActivityOutboxLeasePostgres(t *testing.T) {
 	if err := outbox.MarkSent(ctx, []string{ackID}); err == nil {
 		t.Fatal("tokenless ack закреплённой записи принят")
 	}
-	if err := outbox.MarkClaimSent(ctx, parker.OutboxRecord{ID: ackID, ClaimToken: uuid.NewString()}); err == nil {
+	if err := outbox.MarkClaimSent(ctx, parker.OutboxRecord{
+		ID:         ackID,
+		ClaimToken: uuid.NewString(),
+	}); err == nil {
 		t.Fatal("ack с чужим claim token принят")
 	}
 	if err := outbox.MarkClaimSent(ctx, claimed); err != nil {

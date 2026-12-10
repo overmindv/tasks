@@ -29,7 +29,9 @@ type ActivityOutbox struct {
 var _ parker.Outbox = (*ActivityOutbox)(nil)
 
 func NewActivityOutbox(db querier) *ActivityOutbox {
-	return &ActivityOutbox{query: db}
+	return &ActivityOutbox{
+		query: db,
+	}
 }
 
 func (o *ActivityOutbox) FetchPending(ctx context.Context, limit int) ([]parker.OutboxRecord, error) {

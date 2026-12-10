@@ -18,9 +18,15 @@ type ProgressStore interface {
 	ListRatedUsers(context.Context, *[]uuid.UUID, int, int) ([]domain.RatedUser, error)
 }
 
-type ProgressService struct{ store ProgressStore }
+type ProgressService struct {
+	store ProgressStore
+}
 
-func NewProgressService(store ProgressStore) *ProgressService { return &ProgressService{store: store} }
+func NewProgressService(store ProgressStore) *ProgressService {
+	return &ProgressService{
+		store: store,
+	}
+}
 
 // Get возвращает собственную статистику всегда, чужую — только по явному opt-in.
 func (s *ProgressService) Get(ctx context.Context, actorID, userID uuid.UUID) (domain.ProgressSummary, error) {

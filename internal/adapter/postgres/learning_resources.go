@@ -103,7 +103,10 @@ func resourceRuntime(language, version *string) *domain.ResourceRuntime {
 		return nil
 	}
 
-	return &domain.ResourceRuntime{Language: domain.ProgrammingLanguage(*language), Version: *version}
+	return &domain.ResourceRuntime{
+		Language: domain.ProgrammingLanguage(*language),
+		Version:  *version,
+	}
 }
 
 func (r *Postgres) AvailableResourceVersions(ctx context.Context, keys []domain.ResourceKey) ([]domain.ResourceAvailability, error) {

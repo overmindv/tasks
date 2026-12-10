@@ -47,9 +47,19 @@ var (
 // queueColumns связывает общий протокол lease с колонками двух generated таблиц.
 type queueColumns struct {
 	jet.Table
-	id, aggregateID, topic, messageKey, payload, claimToken, lastError jet.ColumnString
-	attempts                                                           jet.ColumnInteger
-	availableAt, createdAt, updatedAt, claimedUntil, publishedAt       jet.ColumnTimestampz
+	id           jet.ColumnString
+	aggregateID  jet.ColumnString
+	topic        jet.ColumnString
+	messageKey   jet.ColumnString
+	payload      jet.ColumnString
+	claimToken   jet.ColumnString
+	lastError    jet.ColumnString
+	attempts     jet.ColumnInteger
+	availableAt  jet.ColumnTimestampz
+	createdAt    jet.ColumnTimestampz
+	updatedAt    jet.ColumnTimestampz
+	claimedUntil jet.ColumnTimestampz
+	publishedAt  jet.ColumnTimestampz
 }
 
 type outboxQueue struct {
@@ -58,11 +68,17 @@ type outboxQueue struct {
 }
 
 func NewLearningOutcomeOutbox(pool querier) *outboxQueue {
-	return &outboxQueue{query: pool, columns: outcomeQueueColumns}
+	return &outboxQueue{
+		query:   pool,
+		columns: outcomeQueueColumns,
+	}
 }
 
 func (r *Postgres) ClaimOutboxMessages(ctx context.Context, limit int, claimToken uuid.UUID, claimedUntil time.Time) ([]domain.OutboxMessage, error) {
-	return (outboxQueue{query: r.query, columns: executionQueueColumns}).ClaimOutboxMessages(ctx, limit, claimToken, claimedUntil)
+	return (outboxQueue{
+		query:   r.query,
+		columns: executionQueueColumns,
+	}).ClaimOutboxMessages(ctx, limit, claimToken, claimedUntil)
 }
 
 // ClaimOutboxMessages резервирует пачку, не удерживая транзакцию во время публикации.
@@ -116,7 +132,10 @@ func (q outboxQueue) ClaimOutboxMessages(ctx context.Context, limit int, claimTo
 }
 
 func (r *Postgres) MarkOutboxPublished(ctx context.Context, id, claimToken uuid.UUID) error {
-	return (outboxQueue{query: r.query, columns: executionQueueColumns}).MarkOutboxPublished(ctx, id, claimToken)
+	return (outboxQueue{
+		query:   r.query,
+		columns: executionQueueColumns,
+	}).MarkOutboxPublished(ctx, id, claimToken)
 }
 
 func (q outboxQueue) MarkOutboxPublished(ctx context.Context, id, claimToken uuid.UUID) error {
@@ -136,7 +155,10 @@ func (q outboxQueue) MarkOutboxPublished(ctx context.Context, id, claimToken uui
 }
 
 func (r *Postgres) ReleaseOutboxMessage(ctx context.Context, id, claimToken uuid.UUID, availableAt time.Time, lastError string) error {
-	return (outboxQueue{query: r.query, columns: executionQueueColumns}).ReleaseOutboxMessage(ctx, id, claimToken, availableAt, lastError)
+	return (outboxQueue{
+		query:   r.query,
+		columns: executionQueueColumns,
+	}).ReleaseOutboxMessage(ctx, id, claimToken, availableAt, lastError)
 }
 
 func (q outboxQueue) ReleaseOutboxMessage(ctx context.Context, id, claimToken uuid.UUID, availableAt time.Time, lastError string) error {

@@ -22,7 +22,24 @@ func TestOutcomeReplaySurvivesDeliveryAndDeletion(t *testing.T) {
 	}
 	learner, submission := uuid.New(), uuid.New()
 	now := time.Now().UTC()
-	event := domain.LearningOutcome{EventID: uuid.New(), EventType: domain.LearningOutcomeTopic, SchemaVersion: 1, AggregateID: submission, AggregateVersion: 1, OccurredAt: now, Payload: domain.LearningOutcomePayload{SubmissionID: submission, LearnerID: learner, TaskID: uuid.New(), TaskVersionID: uuid.New(), TopicIDs: []uuid.UUID{uuid.New()}, Verdict: domain.ExecutionVerdictAccepted, GradedAt: now, CorrectionVersion: 1}}
+	event := domain.LearningOutcome{
+		EventID:          uuid.New(),
+		EventType:        domain.LearningOutcomeTopic,
+		SchemaVersion:    1,
+		AggregateID:      submission,
+		AggregateVersion: 1,
+		OccurredAt:       now,
+		Payload: domain.LearningOutcomePayload{
+			SubmissionID:      submission,
+			LearnerID:         learner,
+			TaskID:            uuid.New(),
+			TaskVersionID:     uuid.New(),
+			TopicIDs:          []uuid.UUID{uuid.New()},
+			Verdict:           domain.ExecutionVerdictAccepted,
+			GradedAt:          now,
+			CorrectionVersion: 1,
+		},
+	}
 	insert := func(e domain.LearningOutcome) error {
 		return store.WithinTransaction(ctx, func(tx repository.Repository) error { return tx.InsertLearningOutcome(ctx, e) })
 	}
@@ -52,7 +69,11 @@ func TestOutcomeReplaySurvivesDeliveryAndDeletion(t *testing.T) {
 	if err != nil || len(page.Events) != 1 || page.More || page.Events[0].Event.EventID != next.EventID {
 		t.Fatalf("continuation %+v %v", page, err)
 	}
-	deletion := domain.AccountDeletion{EventID: uuid.New(), UserID: learner, Version: 1}
+	deletion := domain.AccountDeletion{
+		EventID: uuid.New(),
+		UserID:  learner,
+		Version: 1,
+	}
 	for range 10 {
 		done, err := store.ApplyAccountDeletion(ctx, deletion, 100)
 		if err != nil {
@@ -83,7 +104,24 @@ func TestExpiredOutcomeFencesConcurrentCorrection(t *testing.T) {
 	store := postgresadapter.New(pool)
 	aggregate, learner := uuid.New(), uuid.New()
 	now := time.Now().UTC()
-	event := domain.LearningOutcome{EventID: uuid.New(), EventType: domain.LearningOutcomeTopic, SchemaVersion: 1, AggregateID: aggregate, AggregateVersion: 1, OccurredAt: now, Payload: domain.LearningOutcomePayload{SubmissionID: aggregate, LearnerID: learner, TaskID: uuid.New(), TaskVersionID: uuid.New(), TopicIDs: []uuid.UUID{}, Verdict: domain.ExecutionVerdictAccepted, GradedAt: now, CorrectionVersion: 1}}
+	event := domain.LearningOutcome{
+		EventID:          uuid.New(),
+		EventType:        domain.LearningOutcomeTopic,
+		SchemaVersion:    1,
+		AggregateID:      aggregate,
+		AggregateVersion: 1,
+		OccurredAt:       now,
+		Payload: domain.LearningOutcomePayload{
+			SubmissionID:      aggregate,
+			LearnerID:         learner,
+			TaskID:            uuid.New(),
+			TaskVersionID:     uuid.New(),
+			TopicIDs:          []uuid.UUID{},
+			Verdict:           domain.ExecutionVerdictAccepted,
+			GradedAt:          now,
+			CorrectionVersion: 1,
+		},
+	}
 	expiry, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

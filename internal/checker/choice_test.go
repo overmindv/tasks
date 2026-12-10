@@ -18,10 +18,30 @@ func TestChoice(t *testing.T) {
 		correct  []uuid.UUID
 		want     bool
 	}{
-		{name: "same single", selected: []uuid.UUID{first}, correct: []uuid.UUID{first}, want: true},
-		{name: "same set different order", selected: []uuid.UUID{second, first}, correct: []uuid.UUID{first, second}, want: true},
-		{name: "missing option", selected: []uuid.UUID{first}, correct: []uuid.UUID{first, second}, want: false},
-		{name: "unexpected option", selected: []uuid.UUID{first, third}, correct: []uuid.UUID{first, second}, want: false},
+		{
+			name:     "same single",
+			selected: []uuid.UUID{first},
+			correct:  []uuid.UUID{first},
+			want:     true,
+		},
+		{
+			name:     "same set different order",
+			selected: []uuid.UUID{second, first},
+			correct:  []uuid.UUID{first, second},
+			want:     true,
+		},
+		{
+			name:     "missing option",
+			selected: []uuid.UUID{first},
+			correct:  []uuid.UUID{first, second},
+			want:     false,
+		},
+		{
+			name:     "unexpected option",
+			selected: []uuid.UUID{first, third},
+			correct:  []uuid.UUID{first, second},
+			want:     false,
+		},
 	}
 	for _, test := range tests {
 		test := test

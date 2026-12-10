@@ -40,7 +40,10 @@ func requireUser(w http.ResponseWriter, r *http.Request) (actor, bool) {
 		}
 	}
 
-	return actor{UserID: userID, Admin: admin}, true
+	return actor{
+		UserID: userID,
+		Admin:  admin,
+	}, true
 }
 
 // requireAdmin проверяет доверенную административную роль.

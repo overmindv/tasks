@@ -36,7 +36,15 @@ func (f *orderedResultClient) PollRecords(ctx context.Context, _ int) kgo.Fetche
 	f.blocked = true
 	f.pending = true
 
-	return kgo.Fetches{{Topics: []kgo.FetchTopic{{Topic: r.Topic, Partitions: []kgo.FetchPartition{{Partition: r.Partition, Records: []*kgo.Record{r}}}}}}}
+	return kgo.Fetches{{
+		Topics: []kgo.FetchTopic{{
+			Topic: r.Topic,
+			Partitions: []kgo.FetchPartition{{
+				Partition: r.Partition,
+				Records:   []*kgo.Record{r},
+			}},
+		}},
+	}}
 }
 func (f *orderedResultClient) CommitRecords(_ context.Context, rs ...*kgo.Record) error {
 	if f.commitFailures > 0 {
@@ -77,8 +85,16 @@ func (f *retryResultHandler) HandleRunResult(_ context.Context, m usecase.Execut
 
 func resultRecords() []*kgo.Record {
 	return []*kgo.Record{
-		{Topic: "results", Offset: 10, Value: validResultPayload(uuid.NewString(), uuid.NewString())},
-		{Topic: "results", Offset: 11, Value: validResultPayload(uuid.NewString(), uuid.NewString())},
+		{
+			Topic:  "results",
+			Offset: 10,
+			Value:  validResultPayload(uuid.NewString(), uuid.NewString()),
+		},
+		{
+			Topic:  "results",
+			Offset: 11,
+			Value:  validResultPayload(uuid.NewString(), uuid.NewString()),
+		},
 	}
 }
 
@@ -86,9 +102,10 @@ func TestResultConsumerRetriesBeforePollingAhead(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name                       string
-		dbFailures, commitFailures int
-		wantHandled                []int64
+		name           string
+		dbFailures     int
+		commitFailures int
+		wantHandled    []int64
 	}{
 		{"database failure", 1, 0, []int64{10, 10, 11}},
 		{"commit failure", 0, 1, []int64{10, 11}},
@@ -98,9 +115,19 @@ func TestResultConsumerRetriesBeforePollingAhead(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			client := &orderedResultClient{records: resultRecords(), cancel: cancel, commitFailures: tc.commitFailures}
-			handler := &retryResultHandler{failures: tc.dbFailures}
-			consumer := &ResultConsumer{client: client, service: handler, logger: discardLogger()}
+			client := &orderedResultClient{
+				records:        resultRecords(),
+				cancel:         cancel,
+				commitFailures: tc.commitFailures,
+			}
+			handler := &retryResultHandler{
+				failures: tc.dbFailures,
+			}
+			consumer := &ResultConsumer{
+				client:  client,
+				service: handler,
+				logger:  discardLogger(),
+			}
 			if err := consumer.Run(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -121,8 +148,9 @@ func TestResultConsumerExhaustionReleasesForRedelivery(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name                       string
-		dbFailures, commitFailures int
+		name           string
+		dbFailures     int
+		commitFailures int
 	}{
 		{"database unavailable", 100, 0},
 		{"commit unavailable", 0, 100},
@@ -132,9 +160,19 @@ func TestResultConsumerExhaustionReleasesForRedelivery(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			client := &orderedResultClient{records: resultRecords(), cancel: cancel, commitFailures: tc.commitFailures}
-			handler := &retryResultHandler{failures: tc.dbFailures}
-			consumer := &ResultConsumer{client: client, service: handler, logger: discardLogger()}
+			client := &orderedResultClient{
+				records:        resultRecords(),
+				cancel:         cancel,
+				commitFailures: tc.commitFailures,
+			}
+			handler := &retryResultHandler{
+				failures: tc.dbFailures,
+			}
+			consumer := &ResultConsumer{
+				client:  client,
+				service: handler,
+				logger:  discardLogger(),
+			}
 			err := consumer.run(ctx, 10*time.Millisecond)
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("Run error = %v, want deadline exceeded", err)
@@ -144,9 +182,16 @@ func TestResultConsumerExhaustionReleasesForRedelivery(t *testing.T) {
 			}
 			// Новый владелец начинает с последнего подтверждённого offset. Это модель
 			// повторной доставки; настоящий rebalance проверяется интеграционно.
-			replay := &orderedResultClient{records: client.records, cancel: cancel}
+			replay := &orderedResultClient{
+				records: client.records,
+				cancel:  cancel,
+			}
 			recovered := &retryResultHandler{}
-			nextConsumer := &ResultConsumer{client: replay, service: recovered, logger: discardLogger()}
+			nextConsumer := &ResultConsumer{
+				client:  replay,
+				service: recovered,
+				logger:  discardLogger(),
+			}
 			if err := nextConsumer.Run(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -162,8 +207,17 @@ func TestResultConsumerCancellationDuringRetry(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	client := &orderedResultClient{records: resultRecords(), cancel: cancel}
-	consumer := &ResultConsumer{client: client, service: &retryResultHandler{failures: 100}, logger: discardLogger()}
+	client := &orderedResultClient{
+		records: resultRecords(),
+		cancel:  cancel,
+	}
+	consumer := &ResultConsumer{
+		client: client,
+		service: &retryResultHandler{
+			failures: 100,
+		},
+		logger: discardLogger(),
+	}
 	if err := consumer.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -179,9 +233,16 @@ func TestResultConsumerRetriesRejectedInbox(t *testing.T) {
 	defer cancel()
 	records := resultRecords()
 	records[0].Value = []byte(`invalid-json`)
-	client := &orderedResultClient{records: records, cancel: cancel}
+	client := &orderedResultClient{
+		records: records,
+		cancel:  cancel,
+	}
 	handler := &retryRejectHandler{}
-	consumer := &ResultConsumer{client: client, service: handler, logger: discardLogger()}
+	consumer := &ResultConsumer{
+		client:  client,
+		service: handler,
+		logger:  discardLogger(),
+	}
 	if err := consumer.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -205,12 +266,17 @@ func (f *retryRejectHandler) RejectResult(context.Context, usecase.ExecutionMess
 }
 
 // Kafka может выдать ошибку одного partition вместе с записью другого.
-type mixedFetchClient struct{ orderedResultClient }
+type mixedFetchClient struct {
+	orderedResultClient
+}
 
 func (f *mixedFetchClient) PollRecords(ctx context.Context, limit int) kgo.Fetches {
 	fetches := f.orderedResultClient.PollRecords(ctx, limit)
 	if len(fetches) > 0 {
-		fetches[0].Topics[0].Partitions = append(fetches[0].Topics[0].Partitions, kgo.FetchPartition{Partition: 1, Err: errors.New("partition unavailable")})
+		fetches[0].Topics[0].Partitions = append(fetches[0].Topics[0].Partitions, kgo.FetchPartition{
+			Partition: 1,
+			Err:       errors.New("partition unavailable"),
+		})
 	}
 
 	return fetches
@@ -220,9 +286,16 @@ func TestResultConsumerPreservesRecordsAlongsideFetchErrors(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	client := &mixedFetchClient{orderedResultClient{records: resultRecords(), cancel: cancel}}
+	client := &mixedFetchClient{orderedResultClient{
+		records: resultRecords(),
+		cancel:  cancel,
+	}}
 	handler := &retryResultHandler{}
-	consumer := &ResultConsumer{client: client, service: handler, logger: discardLogger()}
+	consumer := &ResultConsumer{
+		client:  client,
+		service: handler,
+		logger:  discardLogger(),
+	}
 	if err := consumer.Run(ctx); err != nil {
 		t.Fatal(err)
 	}

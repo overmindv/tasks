@@ -12,10 +12,12 @@ import (
 
 type privacyFixture struct {
 	PrivacyStore
-	position               int64
-	done                   bool
-	ackErr                 error
-	applied, acks, expired int
+	position int64
+	done     bool
+	ackErr   error
+	applied  int
+	acks     int
+	expired  int
 }
 
 func (f *privacyFixture) PrivacyPosition(context.Context) (int64, error) { return f.position, nil }
@@ -36,7 +38,15 @@ func (f *privacyFixture) ApplyAccountDeletion(context.Context, domain.AccountDel
 	return f.done, nil
 }
 func (f *privacyFixture) Read(context.Context, int64) (DeletionPage, error) {
-	return DeletionPage{Watermark: 1, NextAfter: 1, Events: []domain.AccountDeletion{{EventID: uuid.New(), UserID: uuid.New(), Version: 1}}}, nil
+	return DeletionPage{
+		Watermark: 1,
+		NextAfter: 1,
+		Events: []domain.AccountDeletion{{
+			EventID: uuid.New(),
+			UserID:  uuid.New(),
+			Version: 1,
+		}},
+	}, nil
 }
 func (f *privacyFixture) Ack(context.Context, uuid.UUID) error {
 	f.acks++
@@ -46,7 +56,10 @@ func (f *privacyFixture) Ack(context.Context, uuid.UUID) error {
 func TestPrivacyCursorWaitsForDeletionAndAck(t *testing.T) {
 	t.Parallel()
 	f := &privacyFixture{}
-	s := &PrivacyService{PrivacyStore: f, Ledger: f}
+	s := &PrivacyService{
+		PrivacyStore: f,
+		Ledger:       f,
+	}
 	if err := s.SyncOnce(t.Context()); err != nil || f.position != 0 || f.acks != 0 || f.expired != 0 {
 		t.Fatal("premature progress", f, err)
 	}

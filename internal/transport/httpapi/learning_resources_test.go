@@ -116,9 +116,19 @@ func TestTaskEstimateDistinguishesOmissionAndNull(t *testing.T) {
 		has     bool
 		minutes int
 	}{
-		{body: `{}`},
-		{body: `{"estimated_minutes":null}`, set: true},
-		{body: `{"estimated_minutes":12}`, set: true, has: true, minutes: 12},
+		{
+			body: `{}`,
+		},
+		{
+			body: `{"estimated_minutes":null}`,
+			set:  true,
+		},
+		{
+			body:    `{"estimated_minutes":12}`,
+			set:     true,
+			has:     true,
+			minutes: 12,
+		},
 	} {
 		var request taskInput
 		if err := json.Unmarshal([]byte(tc.body), &request); err != nil {

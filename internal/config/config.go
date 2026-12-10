@@ -123,7 +123,9 @@ func Load() (Config, error) {
 		return Config{}, errors.New("TASKS_LEARNING_OUTCOMES_ENABLED must be a boolean")
 	}
 	cfg := Config{
-		AdmissionMaxPerUser: maxUser, AdmissionMaxTotal: maxTotal, AdmissionRetrySeconds: retrySeconds,
+		AdmissionMaxPerUser:     maxUser,
+		AdmissionMaxTotal:       maxTotal,
+		AdmissionRetrySeconds:   retrySeconds,
 		TaskHunterIngestToken:   strings.TrimSpace(os.Getenv("TASK_HUNTER_INGEST_TOKEN")),
 		ResourceToken:           os.Getenv("TASKS_RESOURCE_TOKEN"),
 		ActivityToken:           os.Getenv("TASKS_ACTIVITY_TOKEN"),

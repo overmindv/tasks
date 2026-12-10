@@ -80,8 +80,10 @@ func TestProblemListMembersFollowCollectionOrderAndVisibility(t *testing.T) {
 	for _, item := range items {
 		candidateID, revision := candidateRef(t, ctx, pool, item.ExternalID)
 		review := domain.CandidateReview{
-			ExpectedRevision: revision, Title: item.Title,
-			Statement: item.Statement, Difficulty: item.Difficulty,
+			ExpectedRevision: revision,
+			Title:            item.Title,
+			Statement:        item.Statement,
+			Difficulty:       item.Difficulty,
 		}
 		detail, err := candidates.Approve(ctx, candidateID, actorID, review)
 		if err != nil {
@@ -191,19 +193,38 @@ func candidateRef(t *testing.T, ctx context.Context, pool *pgxpool.Pool, externa
 
 // problemListItems собирает два кандидата одного частично собранного списка.
 func problemListItems(url string, jobID uuid.UUID) []domain.CandidateImport {
-	list := &domain.ProblemListImport{Name: "Component list", SourceID: "leetcode", SourceURL: url, Truncated: true}
+	list := &domain.ProblemListImport{
+		Name:      "Component list",
+		SourceID:  "leetcode",
+		SourceURL: url,
+		Truncated: true,
+	}
 	return []domain.CandidateImport{
 		{
-			ExternalID: "list:" + url, SourceID: "leetcode", SourceName: "LeetCode",
-			SourceURL: "https://leetcode.com/problems/component-one-" + url, SourceHash: "hash:" + url,
-			RetrievedAt: time.Now().UTC(), CollectionJobID: jobID, Title: "Component one",
-			Statement: "Первая задача списка", Difficulty: domain.DifficultyEasy, ProblemList: list,
+			ExternalID:      "list:" + url,
+			SourceID:        "leetcode",
+			SourceName:      "LeetCode",
+			SourceURL:       "https://leetcode.com/problems/component-one-" + url,
+			SourceHash:      "hash:" + url,
+			RetrievedAt:     time.Now().UTC(),
+			CollectionJobID: jobID,
+			Title:           "Component one",
+			Statement:       "Первая задача списка",
+			Difficulty:      domain.DifficultyEasy,
+			ProblemList:     list,
 		},
 		{
-			ExternalID: "list2:" + url, SourceID: "leetcode", SourceName: "LeetCode",
-			SourceURL: "https://leetcode.com/problems/component-two-" + url, SourceHash: "hash2:" + url,
-			RetrievedAt: time.Now().UTC(), CollectionJobID: jobID, Title: "Component two",
-			Statement: "Вторая задача списка", Difficulty: domain.DifficultyMedium, ProblemList: list,
+			ExternalID:      "list2:" + url,
+			SourceID:        "leetcode",
+			SourceName:      "LeetCode",
+			SourceURL:       "https://leetcode.com/problems/component-two-" + url,
+			SourceHash:      "hash2:" + url,
+			RetrievedAt:     time.Now().UTC(),
+			CollectionJobID: jobID,
+			Title:           "Component two",
+			Statement:       "Вторая задача списка",
+			Difficulty:      domain.DifficultyMedium,
+			ProblemList:     list,
 		},
 	}
 }
@@ -268,7 +289,10 @@ func TestIncompleteCandidateRequiresEditorialCompletion(t *testing.T) {
 
 	item := problemListItems("https://leetcode.com/problem-list/"+uuid.NewString(), uuid.New())[0]
 	item.Statement = ""
-	item.Examples = []domain.TaskExample{{Input: "1", Output: "2"}}
+	item.Examples = []domain.TaskExample{{
+		Input:  "1",
+		Output: "2",
+	}}
 	if results := candidates.ImportBatch(ctx, []domain.CandidateImport{item}); !allStatuses(results, "imported") {
 		t.Fatalf("неполный кандидат не импортирован: %+v", results)
 	}
@@ -282,7 +306,12 @@ func TestIncompleteCandidateRequiresEditorialCompletion(t *testing.T) {
 		candidate.SourceHash != item.SourceHash || candidate.ExternalID != item.ExternalID || candidate.SourceName != item.SourceName {
 		t.Fatalf("неполное условие или атрибуция потеряны: %+v", candidate)
 	}
-	review := domain.CandidateReview{ExpectedRevision: revision, Title: item.Title, Difficulty: item.Difficulty, Examples: item.Examples}
+	review := domain.CandidateReview{
+		ExpectedRevision: revision,
+		Title:            item.Title,
+		Difficulty:       item.Difficulty,
+		Examples:         item.Examples,
+	}
 	actor := uuid.New()
 	if _, err := candidates.Approve(ctx, id, actor, review); err == nil {
 		t.Fatal("кандидат с пустым условием не должен создавать черновик")

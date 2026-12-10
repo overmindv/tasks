@@ -76,7 +76,11 @@ func TestAccountExportStableSubjectAndDeletion(t *testing.T) {
 	if _, err = store.AccountExport(ctx, other, "", page.Watermark, 100); err == nil {
 		t.Fatal("foreign snapshot accepted")
 	}
-	done, err := store.ApplyAccountDeletion(ctx, domain.AccountDeletion{EventID: uuid.New(), UserID: owner, Version: 1}, 100)
+	done, err := store.ApplyAccountDeletion(ctx, domain.AccountDeletion{
+		EventID: uuid.New(),
+		UserID:  owner,
+		Version: 1,
+	}, 100)
 	if err != nil || !done {
 		t.Fatal("delete", done, err)
 	}

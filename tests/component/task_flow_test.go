@@ -212,12 +212,15 @@ func TestVersionedTaskFlow(t *testing.T) {
 	}
 	zeroExit := 0
 	resultEvent := execution.RunResult{
-		SchemaVersion:     execution.ResultSchemaVersion,
-		SubmissionID:      code.ID,
-		AttemptID:         code.ExecutionID,
-		TaskID:            code.TaskID,
-		EvaluationContext: &execution.EvaluationContext{TaskVersionID: code.TaskVersionID, SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})},
-		Status:            execution.ResultStatusOK,
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  code.ID,
+		AttemptID:     code.ExecutionID,
+		TaskID:        code.TaskID,
+		EvaluationContext: &execution.EvaluationContext{
+			TaskVersionID: code.TaskVersionID,
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		},
+		Status: execution.ResultStatusOK,
 		Summary: execution.ResultSummary{
 			CasesTotal: 1,
 		},
@@ -225,7 +228,12 @@ func TestVersionedTaskFlow(t *testing.T) {
 			ExitCode: &zeroExit,
 		},
 		Cases: []execution.CaseRunResult{
-			{Index: 0, Stdout: "hello", ExitCode: &zeroExit, Status: execution.CaseStatusOK},
+			{
+				Index:    0,
+				Stdout:   "hello",
+				ExitCode: &zeroExit,
+				Status:   execution.CaseStatusOK,
+			},
 		},
 		CreatedAt: time.Now().UTC(),
 	}

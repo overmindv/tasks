@@ -16,7 +16,11 @@ func registerPrivacy(app *parker.App, store usecase.PrivacyStore) error {
 	if err != nil {
 		return err
 	}
-	service := &usecase.PrivacyService{PrivacyStore: store, RawRetention: cfg.RawRetention, OutcomeRetention: cfg.OutcomeRetention}
+	service := &usecase.PrivacyService{
+		PrivacyStore:     store,
+		RawRetention:     cfg.RawRetention,
+		OutcomeRetention: cfg.OutcomeRetention,
+	}
 	if cfg.Token != "" {
 		service.Ledger = privacyledger.New(cfg.UsersURL, cfg.Token)
 	}

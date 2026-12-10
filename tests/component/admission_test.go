@@ -20,7 +20,9 @@ import (
 	"time"
 )
 
-type failingAdmissionOutbox struct{ repository.Repository }
+type failingAdmissionOutbox struct {
+	repository.Repository
+}
 
 func (r failingAdmissionOutbox) WithinTransaction(ctx context.Context, fn func(repository.Repository) error) error {
 	return r.Repository.WithinTransaction(ctx, func(tx repository.Repository) error { return fn(failingAdmissionOutbox{tx}) })
@@ -45,19 +47,40 @@ func TestAdmissionPostgres(t *testing.T) {
 	actor := uuid.New()
 	var tasks []domain.TaskDetail
 	for i := 0; i < 2; i++ {
-		task, err := service.Create(ctx, domain.TaskInput{Title: "Admission", Statement: "Echo", TaskType: "programming", Difficulty: "easy", Examples: []domain.TaskExample{{Input: "hello", Output: "hello"}}}, actor)
+		task, err := service.Create(ctx, domain.TaskInput{
+			Title:      "Admission",
+			Statement:  "Echo",
+			TaskType:   "programming",
+			Difficulty: "easy",
+			Examples: []domain.TaskExample{{
+				Input:  "hello",
+				Output: "hello",
+			}},
+		}, actor)
 		if err != nil {
 			t.Fatal(err)
 		}
 		seedLegacyPublication(t, task.Task.ID, actor)
 		tasks = append(tasks, task)
 	}
-	policy := usecase.CodeExecutionPolicy{RequestsTopic: "requests", RetryGrace: time.Minute, TimeLimit: time.Second, MemoryLimitBytes: 64 << 20, MaxPendingPerUser: 2, MaxPendingTotal: 100000}
+	policy := usecase.CodeExecutionPolicy{
+		RequestsTopic:     "requests",
+		RetryGrace:        time.Minute,
+		TimeLimit:         time.Second,
+		MemoryLimitBytes:  64 << 20,
+		MaxPendingPerUser: 2,
+		MaxPendingTotal:   100000,
+	}
 	makeService := func(r repository.Repository, p usecase.CodeExecutionPolicy) *usecase.CodeSubmissionService {
 		return usecase.NewCodeSubmissionService(r, p)
 	}
 	input := func(task domain.TaskDetail, key uuid.UUID) usecase.CodeSubmissionInput {
-		return usecase.CodeSubmissionInput{TaskVersionID: task.Version.ID, IdempotencyKey: key, Language: "python", SourceCode: "print(input())"}
+		return usecase.CodeSubmissionInput{
+			TaskVersionID:  task.Version.ID,
+			IdempotencyKey: key,
+			Language:       "python",
+			SourceCode:     "print(input())",
+		}
 	}
 	run := func(n int, fn func(int) (domain.CodeSubmission, error)) []domain.CodeSubmission {
 		t.Helper()

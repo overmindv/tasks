@@ -24,12 +24,24 @@ func recordLearningOutcome(ctx context.Context, tx repository.Repository, versio
 	at := time.Now().UTC().Truncate(time.Microsecond)
 
 	return tx.InsertLearningOutcome(ctx, domain.LearningOutcome{
-		EventID: uuid.New(), EventType: domain.LearningOutcomeTopic, SchemaVersion: 1,
-		AggregateID: submission, AggregateVersion: 1, OccurredAt: at, CorrelationID: correlation,
+		EventID:          uuid.New(),
+		EventType:        domain.LearningOutcomeTopic,
+		SchemaVersion:    1,
+		AggregateID:      submission,
+		AggregateVersion: 1,
+		OccurredAt:       at,
+		CorrelationID:    correlation,
 		Payload: domain.LearningOutcomePayload{
-			SubmissionID: submission, LearnerID: learner, TaskID: version.TaskID, TaskVersionID: version.ID, TopicIDs: topics,
-			Difficulty: version.Difficulty,
-			Verdict:    verdict, GradedAt: at, FirstIndependentAttempt: first, CorrectionVersion: 1,
+			SubmissionID:            submission,
+			LearnerID:               learner,
+			TaskID:                  version.TaskID,
+			TaskVersionID:           version.ID,
+			TopicIDs:                topics,
+			Difficulty:              version.Difficulty,
+			Verdict:                 verdict,
+			GradedAt:                at,
+			FirstIndependentAttempt: first,
+			CorrectionVersion:       1,
 		},
 	})
 }

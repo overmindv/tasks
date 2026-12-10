@@ -47,12 +47,26 @@ func TestLearningOutcomeBrokerRetry(t *testing.T) {
 	store := postgresadapter.New(pool)
 	topic := uuid.New()
 	task := publishOutcomeFixture(t, usecase.NewTaskService(store), uuid.New(),
-		domain.TaskInput{TopicID: &topic, Title: "Outcome", Statement: "Choose an answer", TaskType: domain.TaskTypeSingleChoice,
-			Options: []domain.OptionInput{{Text: "Wrong"}, {Text: "PRIVATE_OPTION", IsCorrect: true}}})
+		domain.TaskInput{
+			TopicID:   &topic,
+			Title:     "Outcome",
+			Statement: "Choose an answer",
+			TaskType:  domain.TaskTypeSingleChoice,
+			Options: []domain.OptionInput{{
+				Text: "Wrong",
+			}, {
+				Text:      "PRIVATE_OPTION",
+				IsCorrect: true,
+			}},
+		})
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	row, err := usecase.NewSubmissionServiceWithOutcomes(store).Submit(ctx, task.Task.ID, uuid.New(),
-		usecase.SubmitInput{TaskVersionID: task.Version.ID, IdempotencyKey: uuid.New(), SelectedOptionIDs: []uuid.UUID{task.Version.Options[0].ID}})
+		usecase.SubmitInput{
+			TaskVersionID:     task.Version.ID,
+			IdempotencyKey:    uuid.New(),
+			SelectedOptionIDs: []uuid.UUID{task.Version.Options[0].ID},
+		})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +82,9 @@ func TestLearningOutcomeBrokerRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer consumer.Close()
-	publisher := &loseFirstAck{Publisher: producer}
+	publisher := &loseFirstAck{
+		Publisher: producer,
+	}
 	dispatcher := kafkaadapter.NewOutboxDispatcher(postgresadapter.NewLearningOutcomeOutbox(pool), publisher, 25*time.Millisecond,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	done := make(chan error, 1)

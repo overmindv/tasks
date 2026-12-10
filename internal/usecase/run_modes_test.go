@@ -12,7 +12,12 @@ func TestRunModeHash(t *testing.T) {
 	t.Parallel()
 
 	id := uuid.New()
-	input := CodeSubmissionInput{TaskVersionID: uuid.New(), Language: "python", SourceFileName: "a.py", SourceCode: "print(1)"}
+	input := CodeSubmissionInput{
+		TaskVersionID:  uuid.New(),
+		Language:       "python",
+		SourceFileName: "a.py",
+		SourceCode:     "print(1)",
+	}
 	legacy := legacyCodeRequestHash(id, input)
 	input.RunMode = domain.RunModeSamples
 	sample := codeRequestHash(id, input)
@@ -25,10 +30,18 @@ func TestRunModeHash(t *testing.T) {
 func TestLegacyModeIdempotency(t *testing.T) {
 	t.Parallel()
 
-	input := CodeSubmissionInput{TaskVersionID: uuid.New(), Language: "python", SourceCode: "print(1)"}
+	input := CodeSubmissionInput{
+		TaskVersionID: uuid.New(),
+		Language:      "python",
+		SourceCode:    "print(1)",
+	}
 	id := uuid.New()
 	legacy := legacyCodeRequestHash(id, input)
-	old := domain.CodeSubmission{ID: uuid.New(), RequestHash: legacy, RunMode: domain.RunModeSamples}
+	old := domain.CodeSubmission{
+		ID:          uuid.New(),
+		RequestHash: legacy,
+		RunMode:     domain.RunModeSamples,
+	}
 	got, err := sameModeSubmission(old, codeRequestHash(id, input), legacy, domain.RunModeSamples)
 	if err != nil || got.ID != old.ID {
 		t.Fatal("legacy samples lost idempotency")
@@ -41,8 +54,29 @@ func TestLegacyModeIdempotency(t *testing.T) {
 func TestGradedCheckerAndPrivacy(t *testing.T) {
 	t.Parallel()
 
-	suite := &domain.PublishedSuite{Definition: domain.SuiteDefinition{Checker: "exact", Cases: []domain.SuiteCase{{ID: "hidden", Input: "secret", Output: "ok", Hidden: true}}}}
-	r := execution.RunResult{Status: "ok", Summary: execution.ResultSummary{CasesTotal: 1}, Cases: []execution.CaseRunResult{{Index: 0, Status: "ok", Stdout: "ok\n", Stderr: "secret"}}}
+	suite := &domain.PublishedSuite{
+		Definition: domain.SuiteDefinition{
+			Checker: "exact",
+			Cases: []domain.SuiteCase{{
+				ID:     "hidden",
+				Input:  "secret",
+				Output: "ok",
+				Hidden: true,
+			}},
+		},
+	}
+	r := execution.RunResult{
+		Status: "ok",
+		Summary: execution.ResultSummary{
+			CasesTotal: 1,
+		},
+		Cases: []execution.CaseRunResult{{
+			Index:  0,
+			Status: "ok",
+			Stdout: "ok\n",
+			Stderr: "secret",
+		}},
+	}
 	verdict, tests, _ := verdictFromSuiteResult(r, suite)
 	if verdict != domain.ExecutionVerdictWrongAnswer || tests[0].Stdout != "" || tests[0].Stderr != "" || tests[0].SampleVisible {
 		t.Fatal("exact or hidden privacy broken")

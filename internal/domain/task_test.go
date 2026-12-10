@@ -18,8 +18,14 @@ func TestValidateTaskInput(t *testing.T) {
 				TaskType:   TaskTypeSingleChoice,
 				Difficulty: DifficultyEasy,
 				Options: []OptionInput{
-					{Text: "200", IsCorrect: true},
-					{Text: "500", IsCorrect: false},
+					{
+						Text:      "200",
+						IsCorrect: true,
+					},
+					{
+						Text:      "500",
+						IsCorrect: false,
+					},
 				},
 			},
 		},
@@ -31,8 +37,14 @@ func TestValidateTaskInput(t *testing.T) {
 				TaskType:   TaskTypeSingleChoice,
 				Difficulty: DifficultyEasy,
 				Options: []OptionInput{
-					{Text: "200", IsCorrect: true},
-					{Text: "201", IsCorrect: true},
+					{
+						Text:      "200",
+						IsCorrect: true,
+					},
+					{
+						Text:      "201",
+						IsCorrect: true,
+					},
 				},
 			},
 			wantErr: true,
@@ -45,9 +57,18 @@ func TestValidateTaskInput(t *testing.T) {
 				TaskType:   TaskTypeMultipleChoice,
 				Difficulty: DifficultyMedium,
 				Options: []OptionInput{
-					{Text: "string", IsCorrect: true},
-					{Text: "int", IsCorrect: true},
-					{Text: "decimal", IsCorrect: false},
+					{
+						Text:      "string",
+						IsCorrect: true,
+					},
+					{
+						Text:      "int",
+						IsCorrect: true,
+					},
+					{
+						Text:      "decimal",
+						IsCorrect: false,
+					},
 				},
 			},
 		},
@@ -59,8 +80,14 @@ func TestValidateTaskInput(t *testing.T) {
 				TaskType:   TaskTypeMultipleChoice,
 				Difficulty: DifficultyHard,
 				Options: []OptionInput{
-					{Text: "Go", IsCorrect: true},
-					{Text: " go ", IsCorrect: false},
+					{
+						Text:      "Go",
+						IsCorrect: true,
+					},
+					{
+						Text:      " go ",
+						IsCorrect: false,
+					},
 				},
 			},
 			wantErr: true,
@@ -68,12 +95,15 @@ func TestValidateTaskInput(t *testing.T) {
 		{
 			name: "programming valid without options",
 			input: TaskInput{
-				Title:       "Два указателя",
-				Statement:   "Найдите пару с заданной суммой.",
-				TaskType:    TaskTypeProgramming,
-				Difficulty:  DifficultyMedium,
-				Tags:        []string{"arrays"},
-				Examples:    []TaskExample{{Input: "1 2 3", Output: "1 3"}},
+				Title:      "Два указателя",
+				Statement:  "Найдите пару с заданной суммой.",
+				TaskType:   TaskTypeProgramming,
+				Difficulty: DifficultyMedium,
+				Tags:       []string{"arrays"},
+				Examples: []TaskExample{{
+					Input:  "1 2 3",
+					Output: "1 3",
+				}},
 				Constraints: []string{"1 <= n <= 1000"},
 			},
 		},
@@ -84,7 +114,10 @@ func TestValidateTaskInput(t *testing.T) {
 				Statement:  "Найдите пару с заданной суммой.",
 				TaskType:   TaskTypeProgramming,
 				Difficulty: DifficultyMedium,
-				Options:    []OptionInput{{Text: "вариант", IsCorrect: true}},
+				Options: []OptionInput{{
+					Text:      "вариант",
+					IsCorrect: true,
+				}},
 			},
 			wantErr: true,
 		},

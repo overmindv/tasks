@@ -9,12 +9,19 @@ import (
 )
 
 type Privacy struct {
-	ReplayToken, Token, UsersURL   string
-	RawRetention, OutcomeRetention time.Duration
+	ReplayToken      string
+	Token            string
+	UsersURL         string
+	RawRetention     time.Duration
+	OutcomeRetention time.Duration
 }
 
 func LoadPrivacy() (Privacy, error) {
-	c := Privacy{ReplayToken: os.Getenv("TASKS_OUTCOME_REPLAY_TOKEN"), Token: os.Getenv("TASKS_PRIVACY_TOKEN"), UsersURL: os.Getenv("TASKS_USERS_URL")}
+	c := Privacy{
+		ReplayToken: os.Getenv("TASKS_OUTCOME_REPLAY_TOKEN"),
+		Token:       os.Getenv("TASKS_PRIVACY_TOKEN"),
+		UsersURL:    os.Getenv("TASKS_USERS_URL"),
+	}
 	var err error
 	c.RawRetention, err = envDuration("TASKS_RAW_RETENTION", 0)
 	if err != nil {

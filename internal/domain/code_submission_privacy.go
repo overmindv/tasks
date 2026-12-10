@@ -29,7 +29,11 @@ func publicExecutionPhase(phase *ExecutionPhaseResult) *ExecutionPhaseResult {
 		return nil
 	}
 
-	return &ExecutionPhaseResult{ExitCode: phase.ExitCode, DurationMS: phase.DurationMS, MemoryBytes: phase.MemoryBytes}
+	return &ExecutionPhaseResult{
+		ExitCode:    phase.ExitCode,
+		DurationMS:  phase.DurationMS,
+		MemoryBytes: phase.MemoryBytes,
+	}
 }
 
 // SafeExecutionFailure не переносит произвольные error.code/message sandbox в БД/API.
@@ -54,5 +58,8 @@ func SafeExecutionFailure(verdict ExecutionVerdict) *ExecutionFailure {
 		code = "CANCELED"
 	}
 
-	return &ExecutionFailure{Code: code, Message: "execution could not be completed successfully"}
+	return &ExecutionFailure{
+		Code:    code,
+		Message: "execution could not be completed successfully",
+	}
 }

@@ -16,16 +16,54 @@ func TestParseSQLiteFixture(t *testing.T) {
 		input   string
 		wantErr bool
 	}{
-		{name: "valid", input: sqliteFixture},
-		{name: "empty tables", input: `{"ordered":true,"tables":[]}`},
-		{name: "missing ordered", input: `{"tables":[]}`, wantErr: true},
-		{name: "unknown field", input: `{"ordered":false,"tables":[],"extra":1}`, wantErr: true},
-		{name: "sqlite table", input: `{"ordered":false,"tables":[{"name":"sqlite_master","columns":[{"name":"id","type":"INTEGER"}],"rows":[]}]}`, wantErr: true},
-		{name: "duplicate column", input: `{"ordered":false,"tables":[{"name":"t","columns":[{"name":"id","type":"INTEGER"},{"name":"ID","type":"INTEGER"}],"rows":[]}]}`, wantErr: true},
-		{name: "bad type", input: `{"ordered":false,"tables":[{"name":"t","columns":[{"name":"id","type":"BOOL"}],"rows":[]}]}`, wantErr: true},
-		{name: "text into integer", input: `{"ordered":false,"tables":[{"name":"t","columns":[{"name":"id","type":"INTEGER"}],"rows":[["one"]]}]}`, wantErr: true},
-		{name: "row width", input: `{"ordered":false,"tables":[{"name":"t","columns":[{"name":"id","type":"INTEGER"}],"rows":[[1,2]]}]}`, wantErr: true},
-		{name: "trailing data", input: sqliteFixture + `{}`, wantErr: true},
+		{
+			name:  "valid",
+			input: sqliteFixture,
+		},
+		{
+			name:  "empty tables",
+			input: `{"ordered":true,"tables":[]}`,
+		},
+		{
+			name:    "missing ordered",
+			input:   `{"tables":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "unknown field",
+			input:   `{"ordered":false,"tables":[],"extra":1}`,
+			wantErr: true,
+		},
+		{
+			name:    "sqlite table",
+			input:   `{"ordered":false,"tables":[{"name":"sqlite_master","columns":[{"name":"id","type":"INTEGER"}],"rows":[]}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "duplicate column",
+			input:   `{"ordered":false,"tables":[{"name":"t","columns":[{"name":"id","type":"INTEGER"},{"name":"ID","type":"INTEGER"}],"rows":[]}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "bad type",
+			input:   `{"ordered":false,"tables":[{"name":"t","columns":[{"name":"id","type":"BOOL"}],"rows":[]}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "text into integer",
+			input:   `{"ordered":false,"tables":[{"name":"t","columns":[{"name":"id","type":"INTEGER"}],"rows":[["one"]]}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "row width",
+			input:   `{"ordered":false,"tables":[{"name":"t","columns":[{"name":"id","type":"INTEGER"}],"rows":[[1,2]]}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "trailing data",
+			input:   sqliteFixture + `{}`,
+			wantErr: true,
+		},
 	}
 	for _, test := range tests {
 		test := test

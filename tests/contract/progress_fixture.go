@@ -40,7 +40,11 @@ func main() {
 	if address == "" {
 		panic("PROGRESS_FIXTURE_ADDRESS is required")
 	}
-	server := &http.Server{Addr: address, Handler: router, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{
+		Addr:              address,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 	if err := server.ListenAndServe(); err != nil {
 		panic(fmt.Errorf("serve progress fixture: %w", err))
 	}

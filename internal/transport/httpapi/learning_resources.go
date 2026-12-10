@@ -35,7 +35,10 @@ func RegisterResources(router Router, service *usecase.ResourceService, token st
 	}
 
 	expected := sha256.Sum256([]byte(token))
-	routes := resourceRoutes{service: service, logger: logger}
+	routes := resourceRoutes{
+		service: service,
+		logger:  logger,
+	}
 	register := func(pattern string, fn http.HandlerFunc) {
 		timed := http.TimeoutHandler(fn, 5*time.Second, `{"code":"SERVICE_UNAVAILABLE","message":"каталог временно недоступен"}`)
 		router.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -123,8 +126,12 @@ func resourceResponses(changes []domain.ResourceChange) []resourceChangeResponse
 	result := make([]resourceChangeResponse, 0, len(changes))
 	for _, c := range changes {
 		row := resourceChangeResponse{
-			EventID: c.EventID, EventType: "task.resource.updated", SchemaVersion: 1,
-			AggregateID: c.TaskID, AggregateVersion: c.Revision, OccurredAt: c.OccurredAt.UTC(),
+			EventID:          c.EventID,
+			EventType:        "task.resource.updated",
+			SchemaVersion:    1,
+			AggregateID:      c.TaskID,
+			AggregateVersion: c.Revision,
+			OccurredAt:       c.OccurredAt.UTC(),
 		}
 		if c.Metadata == nil {
 			row.EventType = "task.resource.removed"
@@ -132,14 +139,21 @@ func resourceResponses(changes []domain.ResourceChange) []resourceChangeResponse
 		} else {
 			m := c.Metadata
 			row.Metadata = &resourceMetadataResponse{
-				TaskVersionID: m.VersionID, Title: m.Title, TaskType: m.TaskType,
-				Difficulty: m.Difficulty, EstimatedMinutes: m.EstimatedMinutes,
-				TopicWeights: []topicWeightResponse{{TopicID: m.TopicID, Weight: 1}},
-				Languages:    []resourceLanguageResponse{},
+				TaskVersionID:    m.VersionID,
+				Title:            m.Title,
+				TaskType:         m.TaskType,
+				Difficulty:       m.Difficulty,
+				EstimatedMinutes: m.EstimatedMinutes,
+				TopicWeights: []topicWeightResponse{{
+					TopicID: m.TopicID,
+					Weight:  1,
+				}},
+				Languages: []resourceLanguageResponse{},
 			}
 			if m.Runtime != nil {
 				row.Metadata.Languages = append(row.Metadata.Languages, resourceLanguageResponse{
-					ID: m.Runtime.Language, Version: m.Runtime.Version,
+					ID:      m.Runtime.Language,
+					Version: m.Runtime.Version,
 				})
 			}
 		}
@@ -172,7 +186,9 @@ func (h resourceRoutes) snapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, resourceSnapshotResponse{
-		Watermark: page.Watermark, NextCursor: page.NextCursor, Resources: resourceResponses(page.Records),
+		Watermark:  page.Watermark,
+		NextCursor: page.NextCursor,
+		Resources:  resourceResponses(page.Records),
 	})
 }
 
@@ -199,7 +215,10 @@ func (h resourceRoutes) changes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, resourceChangePageResponse{
-		Watermark: page.Watermark, Through: page.Through, More: page.More, Changes: resourceResponses(page.Changes),
+		Watermark: page.Watermark,
+		Through:   page.Through,
+		More:      page.More,
+		Changes:   resourceResponses(page.Changes),
 	})
 }
 
@@ -232,7 +251,10 @@ func (h resourceRoutes) available(w http.ResponseWriter, r *http.Request, learne
 	}
 	keys := make([]domain.ResourceKey, len(input.Resources))
 	for i, item := range input.Resources {
-		keys[i] = domain.ResourceKey{TaskID: item.TaskID, VersionID: item.VersionID}
+		keys[i] = domain.ResourceKey{
+			TaskID:    item.TaskID,
+			VersionID: item.VersionID,
+		}
 	}
 	var available []domain.ResourceKey
 	var err error
@@ -248,11 +270,16 @@ func (h resourceRoutes) available(w http.ResponseWriter, r *http.Request, learne
 	}
 	result := make([]resourceVersionDTO, 0, len(available))
 	for _, key := range available {
-		result = append(result, resourceVersionDTO{TaskID: key.TaskID, VersionID: key.VersionID})
+		result = append(result, resourceVersionDTO{
+			TaskID:    key.TaskID,
+			VersionID: key.VersionID,
+		})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Resources []resourceVersionDTO `json:"resources"`
-	}{Resources: result})
+	}{
+		Resources: result,
+	})
 }
 
 type resourcePageQuery struct {
@@ -275,7 +302,10 @@ func parseResourceQuery(raw, position string) (resourcePageQuery, error) {
 			return resourcePageQuery{}, bad
 		}
 	}
-	query := resourcePageQuery{limit: 50, values: values}
+	query := resourcePageQuery{
+		limit:  50,
+		values: values,
+	}
 	if items, ok := values["watermark"]; ok {
 		n, err := resourceRevision(items[0])
 		if err != nil {

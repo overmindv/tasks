@@ -17,7 +17,11 @@ func TestRunnerFailureDetailsNeverPersist(t *testing.T) {
 	r := fencingResult(s, "invalid_request")
 	r.Cases = nil
 	r.Summary.CasesTotal = 0
-	r.Error = &execution.RunError{Code: "HIDDEN_INPUT", Message: "https://artifact.invalid/HIDDEN_INPUT", Details: map[string]any{"expected": "HIDDEN_INPUT"}}
+	r.Error = &execution.RunError{
+		Code:    "HIDDEN_INPUT",
+		Message: "https://artifact.invalid/HIDDEN_INPUT",
+		Details: map[string]any{"expected": "HIDDEN_INPUT"},
+	}
 	if err := svc.HandleRunResult(context.Background(), fencingMeta(1), r); err != nil {
 		t.Fatal(err)
 	}

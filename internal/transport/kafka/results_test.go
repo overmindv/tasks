@@ -52,7 +52,11 @@ func (f *fakeResultHandler) HandleRunResult(_ context.Context, metadata usecase.
 
 // RejectResult запоминает запись об отклонении или возвращает настроенную ошибку.
 func (f *fakeResultHandler) RejectResult(_ context.Context, metadata usecase.ExecutionMessageMetadata, eventID *uuid.UUID, errorCode string) error {
-	f.rejected = append(f.rejected, rejectCall{metadata: metadata, eventID: eventID, errorCode: errorCode})
+	f.rejected = append(f.rejected, rejectCall{
+		metadata:  metadata,
+		eventID:   eventID,
+		errorCode: errorCode,
+	})
 
 	return f.rejectErr
 }
@@ -132,7 +136,12 @@ func TestProcessResultRejectsUndecodableEvent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			handler := &fakeResultHandler{}
-			record := &kgo.Record{Topic: "results", Partition: 3, Offset: 7, Value: tc.payload}
+			record := &kgo.Record{
+				Topic:     "results",
+				Partition: 3,
+				Offset:    7,
+				Value:     tc.payload,
+			}
 			if err := processResult(context.Background(), record, handler, discardLogger()); err != nil {
 				t.Fatalf("processResult() error = %v", err)
 			}
@@ -188,7 +197,9 @@ func TestProcessResultRejectsPermanentMismatch(t *testing.T) {
 // сервиса возвращается наружу, RejectResult не вызывается.
 func TestProcessResultReturnsTransientError(t *testing.T) {
 	t.Parallel()
-	handler := &fakeResultHandler{handleErr: errors.New("db unavailable")}
+	handler := &fakeResultHandler{
+		handleErr: errors.New("db unavailable"),
+	}
 	record := &kgo.Record{
 		Topic:     "results",
 		Partition: 1,
@@ -208,8 +219,15 @@ func TestProcessResultReturnsTransientError(t *testing.T) {
 // тоже возвращается наружу (событие не теряется, offset не подтверждается).
 func TestProcessResultRejectFailureReturnsError(t *testing.T) {
 	t.Parallel()
-	handler := &fakeResultHandler{rejectErr: errors.New("db unavailable")}
-	record := &kgo.Record{Topic: "results", Partition: 4, Offset: 9, Value: []byte(`{not json`)}
+	handler := &fakeResultHandler{
+		rejectErr: errors.New("db unavailable"),
+	}
+	record := &kgo.Record{
+		Topic:     "results",
+		Partition: 4,
+		Offset:    9,
+		Value:     []byte(`{not json`),
+	}
 	err := processResult(context.Background(), record, handler, discardLogger())
 	if err == nil || !strings.Contains(err.Error(), "persist rejected execution result") {
 		t.Fatalf("processResult() error = %v, want wrapped persist rejected error", err)
@@ -273,7 +291,10 @@ func TestResultLogsNeverContainExecutionOutput(t *testing.T) {
 			}
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
-			if err := processResult(context.Background(), &kgo.Record{Topic: "results", Value: raw}, handler, logger); err != nil {
+			if err := processResult(context.Background(), &kgo.Record{
+				Topic: "results",
+				Value: raw,
+			}, handler, logger); err != nil {
 				t.Fatal(err)
 			}
 			if strings.Contains(logs.String(), hiddenInput) || strings.Contains(logs.String(), "artifact.invalid") {

@@ -213,8 +213,16 @@ func TestCodeSubmissionServiceConsoleDerivesFileName(t *testing.T) {
 		language     domain.ProgrammingLanguage
 		expectedFile string
 	}{
-		{name: "python", language: domain.ProgrammingLanguagePython, expectedFile: "solution.py"},
-		{name: "go", language: domain.ProgrammingLanguageGo, expectedFile: "main.go"},
+		{
+			name:         "python",
+			language:     domain.ProgrammingLanguagePython,
+			expectedFile: "solution.py",
+		},
+		{
+			name:         "go",
+			language:     domain.ProgrammingLanguageGo,
+			expectedFile: "main.go",
+		},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -277,21 +285,41 @@ func TestCodeSubmissionServiceCompletesAndDeduplicatesResult(t *testing.T) {
 	}
 	exit := 0
 	result := execution.RunResult{
-		SchemaVersion:     execution.ResultSchemaVersion,
-		SubmissionID:      created.ID.String(),
-		AttemptID:         created.ExecutionID.String(),
-		UserID:            created.UserID.String(),
-		TaskID:            created.TaskID.String(),
-		EvaluationContext: &execution.EvaluationContext{TaskVersionID: created.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})},
-		Status:            execution.ResultStatusOK,
-		Summary:           execution.ResultSummary{CasesTotal: 1},
-		Resources:         execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024, ExitCode: &exit},
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  created.ID.String(),
+		AttemptID:     created.ExecutionID.String(),
+		UserID:        created.UserID.String(),
+		TaskID:        created.TaskID.String(),
+		EvaluationContext: &execution.EvaluationContext{
+			TaskVersionID: created.TaskVersionID.String(),
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		},
+		Status: execution.ResultStatusOK,
+		Summary: execution.ResultSummary{
+			CasesTotal: 1,
+		},
+		Resources: execution.ResultResources{
+			CPUms:           10,
+			MemoryPeakBytes: 1024,
+			ExitCode:        &exit,
+		},
 		Cases: []execution.CaseRunResult{
-			{Index: 0, Stdout: "hello", Status: execution.CaseStatusOK, CPUms: 10, MemoryPeakBytes: 1024},
+			{
+				Index:           0,
+				Stdout:          "hello",
+				Status:          execution.CaseStatusOK,
+				CPUms:           10,
+				MemoryPeakBytes: 1024,
+			},
 		},
 		CreatedAt: time.Now().UTC(),
 	}
-	metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: 1, PayloadSHA256: strings.Repeat("a", 64)}
+	metadata := ExecutionMessageMetadata{
+		Topic:         "results",
+		Partition:     0,
+		Offset:        1,
+		PayloadSHA256: strings.Repeat("a", 64),
+	}
 	if err := service.HandleRunResult(context.Background(), metadata, result); err != nil {
 		t.Fatalf("HandleRunResult() error = %v", err)
 	}
@@ -308,16 +336,32 @@ func TestCodeSubmissionServiceCompletesAndDeduplicatesResult(t *testing.T) {
 func TestVerdictFromRunResult(t *testing.T) {
 	t.Parallel()
 	expected := []domain.TaskExample{
-		{Input: "1", Output: "1"},
-		{Input: "2", Output: "2"},
+		{
+			Input:  "1",
+			Output: "1",
+		},
+		{
+			Input:  "2",
+			Output: "2",
+		},
 	}
 
 	accepted := execution.RunResult{
-		Summary: execution.ResultSummary{CasesTotal: 2},
-		Status:  execution.ResultStatusOK,
+		Summary: execution.ResultSummary{
+			CasesTotal: 2,
+		},
+		Status: execution.ResultStatusOK,
 		Cases: []execution.CaseRunResult{
-			{Index: 0, Stdout: "1", Status: execution.CaseStatusOK},
-			{Index: 1, Stdout: "2", Status: execution.CaseStatusOK},
+			{
+				Index:  0,
+				Stdout: "1",
+				Status: execution.CaseStatusOK,
+			},
+			{
+				Index:  1,
+				Stdout: "2",
+				Status: execution.CaseStatusOK,
+			},
 		},
 	}
 	verdict, tests, _ := verdictFromRunResult(accepted, expected)
@@ -334,13 +378,21 @@ func TestVerdictFromRunResult(t *testing.T) {
 
 	tle := accepted
 	tle.Summary.CasesWithError = 1
-	tle.Cases[0] = execution.CaseRunResult{Index: 0, Status: execution.ResultStatusTimeLimit}
+	tle.Cases[0] = execution.CaseRunResult{
+		Index:  0,
+		Status: execution.ResultStatusTimeLimit,
+	}
 	verdict, _, _ = verdictFromRunResult(tle, expected)
 	if verdict != domain.ExecutionVerdictTimeLimitExceeded {
 		t.Fatalf("expected time_limit_exceeded, got %q", verdict)
 	}
 
-	runLevel := execution.RunResult{Status: execution.ResultStatusRuntimeError, Error: &execution.RunError{Code: "runtime_error"}}
+	runLevel := execution.RunResult{
+		Status: execution.ResultStatusRuntimeError,
+		Error: &execution.RunError{
+			Code: "runtime_error",
+		},
+	}
 	verdict, _, _ = verdictFromRunResult(runLevel, expected)
 	if verdict != domain.ExecutionVerdictRuntimeError {
 		t.Fatalf("expected runtime_error, got %q", verdict)
@@ -349,7 +401,10 @@ func TestVerdictFromRunResult(t *testing.T) {
 	// B2: внутренняя ошибка песочницы на кейсе — infrastructure_error, а не wrong_answer.
 	infra := accepted
 	infra.Summary.CasesWithError = 1
-	infra.Cases[0] = execution.CaseRunResult{Index: 0, Status: execution.ResultStatusInternalError}
+	infra.Cases[0] = execution.CaseRunResult{
+		Index:  0,
+		Status: execution.ResultStatusInternalError,
+	}
 	verdict, _, _ = verdictFromRunResult(infra, expected)
 	if verdict != domain.ExecutionVerdictInfrastructureError {
 		t.Fatalf("expected infrastructure_error, got %q", verdict)
@@ -359,8 +414,15 @@ func TestVerdictFromRunResult(t *testing.T) {
 	// (wrong_answer выводится из несовпадения stdout на «ok»-кейсе).
 	mixed := accepted
 	mixed.Summary.CasesWithError = 1
-	mixed.Cases[0] = execution.CaseRunResult{Index: 0, Status: execution.ResultStatusInternalError}
-	mixed.Cases[1] = execution.CaseRunResult{Index: 1, Status: execution.CaseStatusOK, Stdout: "x"}
+	mixed.Cases[0] = execution.CaseRunResult{
+		Index:  0,
+		Status: execution.ResultStatusInternalError,
+	}
+	mixed.Cases[1] = execution.CaseRunResult{
+		Index:  1,
+		Status: execution.CaseStatusOK,
+		Stdout: "x",
+	}
 	verdict, _, _ = verdictFromRunResult(mixed, expected)
 	if verdict != domain.ExecutionVerdictInfrastructureError {
 		t.Fatalf("expected infrastructure_error over wrong_answer, got %q", verdict)
@@ -385,22 +447,37 @@ func TestCodeSubmissionServiceRetriesInfraErrorThenExhausts(t *testing.T) {
 	}
 
 	infraResult := execution.RunResult{
-		SchemaVersion:     execution.ResultSchemaVersion,
-		SubmissionID:      created.ID.String(),
-		AttemptID:         created.ExecutionID.String(),
-		UserID:            created.UserID.String(),
-		TaskID:            created.TaskID.String(),
-		EvaluationContext: &execution.EvaluationContext{TaskVersionID: created.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})},
-		Status:            execution.ResultStatusInternalError,
-		Resources:         execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024},
-		Error:             &execution.RunError{Code: "worker_crash", Message: "sandbox worker died", Retryable: true},
-		CreatedAt:         time.Now().UTC(),
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  created.ID.String(),
+		AttemptID:     created.ExecutionID.String(),
+		UserID:        created.UserID.String(),
+		TaskID:        created.TaskID.String(),
+		EvaluationContext: &execution.EvaluationContext{
+			TaskVersionID: created.TaskVersionID.String(),
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		},
+		Status: execution.ResultStatusInternalError,
+		Resources: execution.ResultResources{
+			CPUms:           10,
+			MemoryPeakBytes: 1024,
+		},
+		Error: &execution.RunError{
+			Code:      "worker_crash",
+			Message:   "sandbox worker died",
+			Retryable: true,
+		},
+		CreatedAt: time.Now().UTC(),
 	}
 
 	// Первые две инфра-ошибки переотправляют запуск (attempts 1→2→3).
 	for i := 2; i <= 3; i++ {
 		infraResult.AttemptID = repo.submissions[created.ID].ExecutionID.String()
-		metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: int64(i), PayloadSHA256: strings.Repeat("a", 64)}
+		metadata := ExecutionMessageMetadata{
+			Topic:         "results",
+			Partition:     0,
+			Offset:        int64(i),
+			PayloadSHA256: strings.Repeat("a", 64),
+		}
 		if err := service.HandleRunResult(context.Background(), metadata, infraResult); err != nil {
 			t.Fatalf("HandleRunResult(%d) error = %v", i, err)
 		}
@@ -421,7 +498,12 @@ func TestCodeSubmissionServiceRetriesInfraErrorThenExhausts(t *testing.T) {
 
 	// Третья (attempts == MaxAttempts) — завершаем infrastructure_error.
 	infraResult.AttemptID = repo.submissions[created.ID].ExecutionID.String()
-	metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: 4, PayloadSHA256: strings.Repeat("b", 64)}
+	metadata := ExecutionMessageMetadata{
+		Topic:         "results",
+		Partition:     0,
+		Offset:        4,
+		PayloadSHA256: strings.Repeat("b", 64),
+	}
 	if err := service.HandleRunResult(context.Background(), metadata, infraResult); err != nil {
 		t.Fatalf("HandleRunResult(final) error = %v", err)
 	}
@@ -502,21 +584,41 @@ func TestCodeSubmissionServiceConcurrentCompletionIsPermanent(t *testing.T) {
 
 	exit := 0
 	result := execution.RunResult{
-		SchemaVersion:     execution.ResultSchemaVersion,
-		SubmissionID:      created.ID.String(),
-		AttemptID:         created.ExecutionID.String(),
-		UserID:            created.UserID.String(),
-		TaskID:            created.TaskID.String(),
-		EvaluationContext: &execution.EvaluationContext{TaskVersionID: created.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})},
-		Status:            execution.ResultStatusOK,
-		Summary:           execution.ResultSummary{CasesTotal: 1},
-		Resources:         execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024, ExitCode: &exit},
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  created.ID.String(),
+		AttemptID:     created.ExecutionID.String(),
+		UserID:        created.UserID.String(),
+		TaskID:        created.TaskID.String(),
+		EvaluationContext: &execution.EvaluationContext{
+			TaskVersionID: created.TaskVersionID.String(),
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		},
+		Status: execution.ResultStatusOK,
+		Summary: execution.ResultSummary{
+			CasesTotal: 1,
+		},
+		Resources: execution.ResultResources{
+			CPUms:           10,
+			MemoryPeakBytes: 1024,
+			ExitCode:        &exit,
+		},
 		Cases: []execution.CaseRunResult{
-			{Index: 0, Stdout: "hello", Status: execution.CaseStatusOK, CPUms: 10, MemoryPeakBytes: 1024},
+			{
+				Index:           0,
+				Stdout:          "hello",
+				Status:          execution.CaseStatusOK,
+				CPUms:           10,
+				MemoryPeakBytes: 1024,
+			},
 		},
 		CreatedAt: time.Now().UTC(),
 	}
-	metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: 7, PayloadSHA256: strings.Repeat("c", 64)}
+	metadata := ExecutionMessageMetadata{
+		Topic:         "results",
+		Partition:     0,
+		Offset:        7,
+		PayloadSHA256: strings.Repeat("c", 64),
+	}
 	err = service.HandleRunResult(context.Background(), metadata, result)
 	if err == nil {
 		t.Fatal("HandleRunResult() должен вернуть ошибку при конкурентном завершении")
@@ -533,7 +635,12 @@ func TestCodeSubmissionServiceRejectResult(t *testing.T) {
 	t.Parallel()
 	repo, service, _, _ := newCodeSubmissionService()
 	eventID := uuid.New()
-	metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: 42, PayloadSHA256: strings.Repeat("d", 64)}
+	metadata := ExecutionMessageMetadata{
+		Topic:         "results",
+		Partition:     0,
+		Offset:        42,
+		PayloadSHA256: strings.Repeat("d", 64),
+	}
 	if err := service.RejectResult(context.Background(), metadata, &eventID, execution.InboxErrorInvalidEvent); err != nil {
 		t.Fatalf("RejectResult() error = %v", err)
 	}
@@ -573,18 +680,33 @@ func TestCodeSubmissionServiceNonRetryableCheckerErrorCompletes(t *testing.T) {
 		t.Fatalf("Submit() error = %v", err)
 	}
 	checkerResult := execution.RunResult{
-		SchemaVersion:     execution.ResultSchemaVersion,
-		SubmissionID:      created.ID.String(),
-		AttemptID:         created.ExecutionID.String(),
-		UserID:            created.UserID.String(),
-		TaskID:            created.TaskID.String(),
-		EvaluationContext: &execution.EvaluationContext{TaskVersionID: created.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})},
-		Status:            execution.ResultStatusInvalidRequest,
-		Resources:         execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024},
-		Error:             &execution.RunError{Code: "invalid_request", Message: "входные данные не прошли валидацию", Retryable: false},
-		CreatedAt:         time.Now().UTC(),
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  created.ID.String(),
+		AttemptID:     created.ExecutionID.String(),
+		UserID:        created.UserID.String(),
+		TaskID:        created.TaskID.String(),
+		EvaluationContext: &execution.EvaluationContext{
+			TaskVersionID: created.TaskVersionID.String(),
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		},
+		Status: execution.ResultStatusInvalidRequest,
+		Resources: execution.ResultResources{
+			CPUms:           10,
+			MemoryPeakBytes: 1024,
+		},
+		Error: &execution.RunError{
+			Code:      "invalid_request",
+			Message:   "входные данные не прошли валидацию",
+			Retryable: false,
+		},
+		CreatedAt: time.Now().UTC(),
 	}
-	metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: 5, PayloadSHA256: strings.Repeat("e", 64)}
+	metadata := ExecutionMessageMetadata{
+		Topic:         "results",
+		Partition:     0,
+		Offset:        5,
+		PayloadSHA256: strings.Repeat("e", 64),
+	}
 	if err := service.HandleRunResult(context.Background(), metadata, checkerResult); err != nil {
 		t.Fatalf("HandleRunResult() error = %v", err)
 	}
@@ -617,18 +739,33 @@ func TestCodeSubmissionServiceRetryableCheckerErrorRequeues(t *testing.T) {
 		t.Fatalf("Submit() error = %v", err)
 	}
 	retryableResult := execution.RunResult{
-		SchemaVersion:     execution.ResultSchemaVersion,
-		SubmissionID:      created.ID.String(),
-		AttemptID:         created.ExecutionID.String(),
-		UserID:            created.UserID.String(),
-		TaskID:            created.TaskID.String(),
-		EvaluationContext: &execution.EvaluationContext{TaskVersionID: created.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})},
-		Status:            execution.ResultStatusUnsupportedLang,
-		Resources:         execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024},
-		Error:             &execution.RunError{Code: "unsupported_language", Message: "рантайм временно недоступен", Retryable: true},
-		CreatedAt:         time.Now().UTC(),
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  created.ID.String(),
+		AttemptID:     created.ExecutionID.String(),
+		UserID:        created.UserID.String(),
+		TaskID:        created.TaskID.String(),
+		EvaluationContext: &execution.EvaluationContext{
+			TaskVersionID: created.TaskVersionID.String(),
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		},
+		Status: execution.ResultStatusUnsupportedLang,
+		Resources: execution.ResultResources{
+			CPUms:           10,
+			MemoryPeakBytes: 1024,
+		},
+		Error: &execution.RunError{
+			Code:      "unsupported_language",
+			Message:   "рантайм временно недоступен",
+			Retryable: true,
+		},
+		CreatedAt: time.Now().UTC(),
 	}
-	metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: 6, PayloadSHA256: strings.Repeat("g", 64)}
+	metadata := ExecutionMessageMetadata{
+		Topic:         "results",
+		Partition:     0,
+		Offset:        6,
+		PayloadSHA256: strings.Repeat("g", 64),
+	}
 	if err := service.HandleRunResult(context.Background(), metadata, retryableResult); err != nil {
 		t.Fatalf("HandleRunResult() error = %v", err)
 	}
@@ -658,10 +795,19 @@ func TestCodeSubmissionServiceUnknownResultIsPermanent(t *testing.T) {
 					UserID:        uuid.NewString(),
 					TaskID:        uuid.NewString(),
 					Status:        execution.ResultStatusOK,
-					Summary:       execution.ResultSummary{CasesTotal: 1},
-					Resources:     execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024},
+					Summary: execution.ResultSummary{
+						CasesTotal: 1,
+					},
+					Resources: execution.ResultResources{
+						CPUms:           10,
+						MemoryPeakBytes: 1024,
+					},
 					Cases: []execution.CaseRunResult{
-						{Index: 0, Stdout: "hello", Status: execution.CaseStatusOK},
+						{
+							Index:  0,
+							Stdout: "hello",
+							Status: execution.CaseStatusOK,
+						},
 					},
 					CreatedAt: time.Now().UTC(),
 				}
@@ -677,10 +823,19 @@ func TestCodeSubmissionServiceUnknownResultIsPermanent(t *testing.T) {
 					UserID:        uuid.NewString(),
 					TaskID:        uuid.NewString(),
 					Status:        execution.ResultStatusOK,
-					Summary:       execution.ResultSummary{CasesTotal: 1},
-					Resources:     execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024},
+					Summary: execution.ResultSummary{
+						CasesTotal: 1,
+					},
+					Resources: execution.ResultResources{
+						CPUms:           10,
+						MemoryPeakBytes: 1024,
+					},
 					Cases: []execution.CaseRunResult{
-						{Index: 0, Stdout: "hello", Status: execution.CaseStatusOK},
+						{
+							Index:  0,
+							Stdout: "hello",
+							Status: execution.CaseStatusOK,
+						},
 					},
 					CreatedAt: time.Now().UTC(),
 				}
@@ -692,7 +847,12 @@ func TestCodeSubmissionServiceUnknownResultIsPermanent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, service, _, _ := newCodeSubmissionService()
-			metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: int64(10 + i), PayloadSHA256: strings.Repeat("h", 64)}
+			metadata := ExecutionMessageMetadata{
+				Topic:         "results",
+				Partition:     0,
+				Offset:        int64(10 + i),
+				PayloadSHA256: strings.Repeat("h", 64),
+			}
 			err := service.HandleRunResult(context.Background(), metadata, tc.make())
 			if err == nil {
 				t.Fatal("HandleRunResult() должен вернуть ошибку для несоответствующего результата")
@@ -721,21 +881,39 @@ func TestCodeSubmissionServiceMismatchedAttemptIsStale(t *testing.T) {
 	}
 	exit := 0
 	result := execution.RunResult{
-		SchemaVersion:     execution.ResultSchemaVersion,
-		SubmissionID:      created.ID.String(),
-		AttemptID:         uuid.NewString(), // чужой attempt_id
-		UserID:            created.UserID.String(),
-		TaskID:            created.TaskID.String(),
-		EvaluationContext: &execution.EvaluationContext{TaskVersionID: created.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})},
-		Status:            execution.ResultStatusOK,
-		Summary:           execution.ResultSummary{CasesTotal: 1},
-		Resources:         execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024, ExitCode: &exit},
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  created.ID.String(),
+		AttemptID:     uuid.NewString(), // чужой attempt_id
+		UserID:        created.UserID.String(),
+		TaskID:        created.TaskID.String(),
+		EvaluationContext: &execution.EvaluationContext{
+			TaskVersionID: created.TaskVersionID.String(),
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		},
+		Status: execution.ResultStatusOK,
+		Summary: execution.ResultSummary{
+			CasesTotal: 1,
+		},
+		Resources: execution.ResultResources{
+			CPUms:           10,
+			MemoryPeakBytes: 1024,
+			ExitCode:        &exit,
+		},
 		Cases: []execution.CaseRunResult{
-			{Index: 0, Stdout: "hello", Status: execution.CaseStatusOK},
+			{
+				Index:  0,
+				Stdout: "hello",
+				Status: execution.CaseStatusOK,
+			},
 		},
 		CreatedAt: time.Now().UTC(),
 	}
-	metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: 20, PayloadSHA256: strings.Repeat("j", 64)}
+	metadata := ExecutionMessageMetadata{
+		Topic:         "results",
+		Partition:     0,
+		Offset:        20,
+		PayloadSHA256: strings.Repeat("j", 64),
+	}
 	err = service.HandleRunResult(context.Background(), metadata, result)
 	if err != nil {
 		t.Fatal(err)
@@ -767,21 +945,39 @@ func TestCodeSubmissionServiceRequeueWithoutExamplesIsPermanent(t *testing.T) {
 		t.Fatalf("Submit() error = %v", err)
 	}
 	// Версия «потеряла» открытые примеры с ожидаемым выводом после первичной отправки.
-	repo.version.Examples = []domain.TaskExample{{Input: "1", Output: ""}}
+	repo.version.Examples = []domain.TaskExample{{
+		Input:  "1",
+		Output: "",
+	}}
 
 	infraResult := execution.RunResult{
-		SchemaVersion:     execution.ResultSchemaVersion,
-		SubmissionID:      created.ID.String(),
-		AttemptID:         created.ExecutionID.String(),
-		UserID:            created.UserID.String(),
-		TaskID:            created.TaskID.String(),
-		EvaluationContext: &execution.EvaluationContext{TaskVersionID: created.TaskVersionID.String(), SuiteSHA256: execution.InputSuiteSHA256([]string{"hello"})},
-		Status:            execution.ResultStatusInternalError,
-		Resources:         execution.ResultResources{CPUms: 10, MemoryPeakBytes: 1024},
-		Error:             &execution.RunError{Code: "worker_crash", Message: "sandbox worker died", Retryable: true},
-		CreatedAt:         time.Now().UTC(),
+		SchemaVersion: execution.ResultSchemaVersion,
+		SubmissionID:  created.ID.String(),
+		AttemptID:     created.ExecutionID.String(),
+		UserID:        created.UserID.String(),
+		TaskID:        created.TaskID.String(),
+		EvaluationContext: &execution.EvaluationContext{
+			TaskVersionID: created.TaskVersionID.String(),
+			SuiteSHA256:   execution.InputSuiteSHA256([]string{"hello"}),
+		},
+		Status: execution.ResultStatusInternalError,
+		Resources: execution.ResultResources{
+			CPUms:           10,
+			MemoryPeakBytes: 1024,
+		},
+		Error: &execution.RunError{
+			Code:      "worker_crash",
+			Message:   "sandbox worker died",
+			Retryable: true,
+		},
+		CreatedAt: time.Now().UTC(),
 	}
-	metadata := ExecutionMessageMetadata{Topic: "results", Partition: 0, Offset: 8, PayloadSHA256: strings.Repeat("k", 64)}
+	metadata := ExecutionMessageMetadata{
+		Topic:         "results",
+		Partition:     0,
+		Offset:        8,
+		PayloadSHA256: strings.Repeat("k", 64),
+	}
 	err = service.HandleRunResult(context.Background(), metadata, infraResult)
 	if err == nil {
 		t.Fatal("HandleRunResult() должен вернуть ошибку при невозможности переотправки")
@@ -807,7 +1003,10 @@ func newCodeSubmissionService() (*codeSubmissionMemoryRepository, *CodeSubmissio
 			VersionNumber: 1,
 			TaskType:      domain.TaskTypeProgramming,
 			Examples: []domain.TaskExample{
-				{Input: "hello", Output: "hello"},
+				{
+					Input:  "hello",
+					Output: "hello",
+				},
 			},
 		},
 	}

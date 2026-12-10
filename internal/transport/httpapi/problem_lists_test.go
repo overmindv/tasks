@@ -26,7 +26,10 @@ func (r *problemListHandlerRepository) ListProblemLists(_ context.Context, _ int
 // GetProblemListDetail возвращает детали списка по уровню доступа.
 func (r *problemListHandlerRepository) GetProblemListDetail(_ context.Context, _ uuid.UUID, admin bool) (domain.ProblemListDetail, error) {
 	summary := r.summary(admin)
-	detail := domain.ProblemListDetail{ProblemList: summary.ProblemList, MemberCount: summary.MemberCount}
+	detail := domain.ProblemListDetail{
+		ProblemList: summary.ProblemList,
+		MemberCount: summary.MemberCount,
+	}
 	if admin {
 		detail.PendingCandidates = 3
 	}
@@ -42,7 +45,9 @@ func (r *problemListHandlerRepository) summary(admin bool) domain.ProblemListSum
 
 	return domain.ProblemListSummary{
 		ProblemList: domain.ProblemList{
-			ID: r.listID, Name: "Top 100", SourceID: "leetcode",
+			ID:        r.listID,
+			Name:      "Top 100",
+			SourceID:  "leetcode",
 			SourceURL: "https://leetcode.com/problem-list/abc",
 		},
 		MemberCount: memberCount,
@@ -55,7 +60,9 @@ func TestProblemListVisibilityDependsOnRole(t *testing.T) {
 	t.Parallel()
 
 	listID := uuid.New()
-	handler := testHandler(&problemListHandlerRepository{listID: listID})
+	handler := testHandler(&problemListHandlerRepository{
+		listID: listID,
+	})
 	userRequest := func(method, path, role string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, path, nil)
 		request.Header.Set("X-User-ID", uuid.NewString())

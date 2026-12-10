@@ -22,7 +22,11 @@ type executionTransition struct {
 }
 
 func finalTransition(s domain.CodeSubmission, verdict domain.ExecutionVerdict) executionTransition {
-	return executionTransition{mode: s.RunMode, verdict: verdict, createdAt: s.CreatedAt}
+	return executionTransition{
+		mode:      s.RunMode,
+		verdict:   verdict,
+		createdAt: s.CreatedAt,
+	}
 }
 
 func (t executionTransition) observe(metrics *observability.Execution) {

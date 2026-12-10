@@ -34,18 +34,30 @@ type Execution struct {
 
 func NewExecution() *Execution {
 	counterOpts := func(name, help string) prometheus.CounterOpts {
-		return prometheus.CounterOpts{Namespace: tasksNamespace, Subsystem: executionSubsystem, Name: name, Help: help}
+		return prometheus.CounterOpts{
+			Namespace: tasksNamespace,
+			Subsystem: executionSubsystem,
+			Name:      name,
+			Help:      help,
+		}
 	}
 	gaugeOpts := func(name, help string) prometheus.GaugeOpts {
-		return prometheus.GaugeOpts{Namespace: tasksNamespace, Subsystem: executionSubsystem, Name: name, Help: help}
+		return prometheus.GaugeOpts{
+			Namespace: tasksNamespace,
+			Subsystem: executionSubsystem,
+			Name:      name,
+			Help:      help,
+		}
 	}
 	attempts := prometheus.NewCounterVec(counterOpts("attempts_total", "Execution attempts committed with a request in outbox."), []string{"kind"})
 	rejected := prometheus.NewCounterVec(counterOpts("rejected_results_total", "Rejected result events recorded in the inbox."), []string{"reason"})
 	verdicts := prometheus.NewCounterVec(counterOpts("verdicts_total", "Committed terminal verdicts, including completions after replay."), []string{runModeLabel, "verdict"})
 	latency := prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Namespace: tasksNamespace, Subsystem: executionSubsystem, Name: "final_latency_seconds",
-		Help:    "Time from the original submission to a committed terminal verdict.",
-		Buckets: []float64{0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600},
+		Namespace: tasksNamespace,
+		Subsystem: executionSubsystem,
+		Name:      "final_latency_seconds",
+		Help:      "Time from the original submission to a committed terminal verdict.",
+		Buckets:   []float64{0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600},
 	}, []string{runModeLabel})
 	publish := prometheus.NewCounterVec(counterOpts("publish_attempts_total", "Execution request publish calls, including retries."), []string{"outcome"})
 	queue := prometheus.NewGaugeVec(gaugeOpts("queue_oldest_seconds", "Age of the oldest outstanding item in the last successful sample."), []string{"queue"})

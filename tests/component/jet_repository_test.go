@@ -54,7 +54,12 @@ func TestJetRuntimeSearchPathAndBigints(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskID, actor := uuid.New(), uuid.New()
-	if err := store.InsertTask(ctx, domain.Task{ID: taskID, Status: domain.TaskStatusDraft, CreatedBy: actor, UpdatedBy: actor}); err != nil {
+	if err := store.InsertTask(ctx, domain.Task{
+		ID:        taskID,
+		Status:    domain.TaskStatusDraft,
+		CreatedBy: actor,
+		UpdatedBy: actor,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	var storedActor uuid.UUID
@@ -91,8 +96,14 @@ func TestJetRuntimeSearchPathAndBigints(t *testing.T) {
 		t.Fatalf("privacy cursor=%d err=%v", position, err)
 	}
 
-	record := domain.ExecutionInboxRecord{ID: uuid.New(), Topic: "fixture", Partition: 2,
-		Offset: high, PayloadSHA256: strings.Repeat("a", 64), Status: "processed"}
+	record := domain.ExecutionInboxRecord{
+		ID:            uuid.New(),
+		Topic:         "fixture",
+		Partition:     2,
+		Offset:        high,
+		PayloadSHA256: strings.Repeat("a", 64),
+		Status:        "processed",
+	}
 	if inserted, err := store.InsertExecutionInbox(ctx, record); err != nil || !inserted {
 		t.Fatalf("insert inbox: inserted=%v err=%v", inserted, err)
 	}
@@ -126,15 +137,32 @@ func TestJetExecutionOutboxFencesReclaimedMessages(t *testing.T) {
 	}
 	store := postgresadapter.New(pool)
 	now := time.Now().UTC()
-	submission := domain.CodeSubmission{ID: uuid.New(), UserID: uuid.New(), TaskID: uuid.New(),
-		TaskVersionID: uuid.New(), ExecutionID: uuid.New(), CorrelationID: uuid.New(), IdempotencyKey: uuid.New(),
-		Language: domain.ProgrammingLanguageGo, SourceFileName: "main.go", SourceCode: "package main",
-		Status: domain.CodeSubmissionStatusQueued, Attempts: 1, NextAttemptAt: now.Add(-time.Minute)}
+	submission := domain.CodeSubmission{
+		ID:             uuid.New(),
+		UserID:         uuid.New(),
+		TaskID:         uuid.New(),
+		TaskVersionID:  uuid.New(),
+		ExecutionID:    uuid.New(),
+		CorrelationID:  uuid.New(),
+		IdempotencyKey: uuid.New(),
+		Language:       domain.ProgrammingLanguageGo,
+		SourceFileName: "main.go",
+		SourceCode:     "package main",
+		Status:         domain.CodeSubmissionStatusQueued,
+		Attempts:       1,
+		NextAttemptAt:  now.Add(-time.Minute),
+	}
 	if err := store.InsertCodeSubmission(ctx, submission); err != nil {
 		t.Fatal(err)
 	}
-	message := domain.OutboxMessage{ID: uuid.New(), AggregateID: submission.ID, Topic: "requests",
-		MessageKey: submission.ID.String(), Payload: []byte(`{"example":true}`), AvailableAt: now.Add(-time.Minute)}
+	message := domain.OutboxMessage{
+		ID:          uuid.New(),
+		AggregateID: submission.ID,
+		Topic:       "requests",
+		MessageKey:  submission.ID.String(),
+		Payload:     []byte(`{"example":true}`),
+		AvailableAt: now.Add(-time.Minute),
+	}
 	if err := store.InsertOutboxMessage(ctx, message); err != nil {
 		t.Fatal(err)
 	}

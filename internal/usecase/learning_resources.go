@@ -28,7 +28,10 @@ type ResourceService struct {
 }
 
 func NewResourceService(store ResourceStore, runtimes map[domain.ProgrammingLanguage]string) *ResourceService {
-	return &ResourceService{store: store, runtimes: maps.Clone(runtimes)}
+	return &ResourceService{
+		store:    store,
+		runtimes: maps.Clone(runtimes),
+	}
 }
 
 type ResourceSnapshotPage struct {
@@ -56,7 +59,10 @@ func (s *ResourceService) Snapshot(ctx context.Context, requested *int64, after 
 	if err != nil {
 		return ResourceSnapshotPage{}, fmt.Errorf("load resource snapshot: %w", err)
 	}
-	page := ResourceSnapshotPage{Watermark: watermark, Records: records}
+	page := ResourceSnapshotPage{
+		Watermark: watermark,
+		Records:   records,
+	}
 	if len(records) > limit {
 		page.Records = records[:limit]
 		id := records[limit-1].TaskID
@@ -75,7 +81,11 @@ func (s *ResourceService) Changes(ctx context.Context, requested *int64, after i
 	if err != nil {
 		return ResourceChangePage{}, fmt.Errorf("load resource changes: %w", err)
 	}
-	page := ResourceChangePage{Watermark: watermark, Through: watermark, Changes: changes}
+	page := ResourceChangePage{
+		Watermark: watermark,
+		Through:   watermark,
+		Changes:   changes,
+	}
 	if len(changes) > limit {
 		page.More = true
 		page.Through = changes[limit-1].Revision

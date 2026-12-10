@@ -28,7 +28,13 @@ func New(base string) (*Client, error) {
 		}
 	}
 
-	return &Client{base: base, http: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Client{
+		base: base,
+		http: &http.Client{
+			Timeout:       3 * time.Second,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}, nil
 }
 
 func unavailable() error {

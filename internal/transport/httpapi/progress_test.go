@@ -39,7 +39,9 @@ func (m *progressMemory) ListRatedUsers(_ context.Context, _ *[]uuid.UUID, _, _ 
 func TestProgressHTTPRequiresActorAndKeepsPeerPrivate(t *testing.T) {
 	t.Parallel()
 
-	store := &progressMemory{visible: make(map[uuid.UUID]bool)}
+	store := &progressMemory{
+		visible: make(map[uuid.UUID]bool),
+	}
 	mux := http.NewServeMux()
 	RegisterProgress(mux, usecase.NewProgressService(store), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	owner, peer := uuid.New(), uuid.New()

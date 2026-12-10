@@ -28,7 +28,10 @@ func (h *Handler) submitEditorial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := h.code.SubmitEditorial(r.Context(), id, actor.UserID, usecase.CodeSubmissionInput{
-		TaskVersionID: input.TaskVersionID, IdempotencyKey: input.IdempotencyKey, Language: input.Language, SourceCode: input.SourceCode,
+		TaskVersionID:  input.TaskVersionID,
+		IdempotencyKey: input.IdempotencyKey,
+		Language:       input.Language,
+		SourceCode:     input.SourceCode,
 	}, actor.Admin)
 	if err != nil {
 		writeError(w, err, h.logger)

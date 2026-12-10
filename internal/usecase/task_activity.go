@@ -28,7 +28,9 @@ type TaskActivityService struct {
 
 // NewTaskActivityService создаёт use-case журнала публикаций.
 func NewTaskActivityService(store TaskActivityStore) *TaskActivityService {
-	return &TaskActivityService{store: store}
+	return &TaskActivityService{
+		store: store,
+	}
 }
 
 // TaskActivityPage — страница журнала с закреплённым watermark.
@@ -51,7 +53,11 @@ func (s *TaskActivityService) Changes(ctx context.Context, requested *int64, aft
 	if err != nil {
 		return TaskActivityPage{}, fmt.Errorf("load task activity changes: %w", err)
 	}
-	page := TaskActivityPage{Watermark: watermark, Through: watermark, Changes: changes}
+	page := TaskActivityPage{
+		Watermark: watermark,
+		Through:   watermark,
+		Changes:   changes,
+	}
 	if len(changes) > limit {
 		page.More = true
 		page.Through = changes[limit-1].Revision

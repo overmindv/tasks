@@ -120,7 +120,10 @@ func (r *candidateMemoryRepository) MarkCandidateApproved(_ context.Context, _ u
 
 // GetTaskDetail возвращает опубликованную задачу после commit.
 func (r *candidateMemoryRepository) GetTaskDetail(_ context.Context, _ uuid.UUID) (domain.TaskDetail, error) {
-	return domain.TaskDetail{Task: r.task, Version: r.version}, nil
+	return domain.TaskDetail{
+		Task:    r.task,
+		Version: r.version,
+	}, nil
 }
 
 // TestCandidateApproveIsAtomicAndIdempotent проверяет финальный payload и повторный approve.
@@ -128,13 +131,23 @@ func TestCandidateApproveIsAtomicAndIdempotent(t *testing.T) {
 	t.Parallel()
 
 	candidateID := uuid.New()
-	repo := &candidateMemoryRepository{candidate: domain.TaskCandidate{
-		ID: candidateID, Status: domain.CandidateStatusPending, Revision: 3,
-		ExternalID: "coderun:calculator", SourceID: "coderun", SourceName: "CodeRun",
-		SourceURL: "https://coderun.yandex.ru/problem/calculator", SourceHash: "hash",
-		RetrievedAt: time.Now().UTC(), CollectionJobID: uuid.New(), Title: "Черновик",
-		Statement: "Старое условие", Difficulty: domain.DifficultyEasy,
-	}}
+	repo := &candidateMemoryRepository{
+		candidate: domain.TaskCandidate{
+			ID:              candidateID,
+			Status:          domain.CandidateStatusPending,
+			Revision:        3,
+			ExternalID:      "coderun:calculator",
+			SourceID:        "coderun",
+			SourceName:      "CodeRun",
+			SourceURL:       "https://coderun.yandex.ru/problem/calculator",
+			SourceHash:      "hash",
+			RetrievedAt:     time.Now().UTC(),
+			CollectionJobID: uuid.New(),
+			Title:           "Черновик",
+			Statement:       "Старое условие",
+			Difficulty:      domain.DifficultyEasy,
+		},
+	}
 	service := NewCandidateService(repo)
 	actorID := uuid.New()
 	review := domain.CandidateReview{
@@ -143,8 +156,11 @@ func TestCandidateApproveIsAtomicAndIdempotent(t *testing.T) {
 		Statement:        "Вычислите выражение",
 		Difficulty:       domain.DifficultyMedium,
 		Tags:             []string{"math"},
-		Examples:         []domain.TaskExample{{Input: "2 + 2", Output: "4"}},
-		Constraints:      []string{"Ввод корректен"},
+		Examples: []domain.TaskExample{{
+			Input:  "2 + 2",
+			Output: "4",
+		}},
+		Constraints: []string{"Ввод корректен"},
 	}
 	approved, err := service.Approve(context.Background(), candidateID, actorID, review)
 	if err != nil {
@@ -179,12 +195,20 @@ func TestCandidateImportAssociatesProblemList(t *testing.T) {
 
 	results := service.ImportBatch(context.Background(), []domain.CandidateImport{
 		{
-			ExternalID: "leetcode:two-sum", SourceID: "leetcode", SourceName: "LeetCode",
-			SourceURL: "https://leetcode.com/problems/two-sum", SourceHash: "hash1",
-			RetrievedAt: time.Now().UTC(), CollectionJobID: uuid.New(), Title: "Two Sum",
-			Statement: "Найдите сумму двух чисел", Difficulty: domain.DifficultyEasy,
+			ExternalID:      "leetcode:two-sum",
+			SourceID:        "leetcode",
+			SourceName:      "LeetCode",
+			SourceURL:       "https://leetcode.com/problems/two-sum",
+			SourceHash:      "hash1",
+			RetrievedAt:     time.Now().UTC(),
+			CollectionJobID: uuid.New(),
+			Title:           "Two Sum",
+			Statement:       "Найдите сумму двух чисел",
+			Difficulty:      domain.DifficultyEasy,
 			ProblemList: &domain.ProblemListImport{
-				Name: "oy4y273c", SourceID: "leetcode", SourceURL: "https://leetcode.com/problem-list/oy4y273c",
+				Name:      "oy4y273c",
+				SourceID:  "leetcode",
+				SourceURL: "https://leetcode.com/problem-list/oy4y273c",
 			},
 		},
 	})
@@ -198,7 +222,10 @@ func TestCandidateImportAssociatesProblemList(t *testing.T) {
 	// Одобряем кандидата списка — задача должна попасть в состав списка.
 	actorID := uuid.New()
 	review := domain.CandidateReview{
-		ExpectedRevision: 1, Title: "Two Sum", Statement: "Найдите сумму двух чисел", Difficulty: domain.DifficultyEasy,
+		ExpectedRevision: 1,
+		Title:            "Two Sum",
+		Statement:        "Найдите сумму двух чисел",
+		Difficulty:       domain.DifficultyEasy,
 	}
 	if _, err := service.Approve(context.Background(), repo.candidate.ID, actorID, review); err != nil {
 		t.Fatalf("approve list candidate: %v", err)
@@ -217,10 +244,16 @@ func TestCandidateImportSkipsProblemListWithoutRef(t *testing.T) {
 
 	results := service.ImportBatch(context.Background(), []domain.CandidateImport{
 		{
-			ExternalID: "leetcode:two-sum", SourceID: "leetcode", SourceName: "LeetCode",
-			SourceURL: "https://leetcode.com/problems/two-sum", SourceHash: "hash1",
-			RetrievedAt: time.Now().UTC(), CollectionJobID: uuid.New(), Title: "Two Sum",
-			Statement: "Найдите сумму двух чисел", Difficulty: domain.DifficultyEasy,
+			ExternalID:      "leetcode:two-sum",
+			SourceID:        "leetcode",
+			SourceName:      "LeetCode",
+			SourceURL:       "https://leetcode.com/problems/two-sum",
+			SourceHash:      "hash1",
+			RetrievedAt:     time.Now().UTC(),
+			CollectionJobID: uuid.New(),
+			Title:           "Two Sum",
+			Statement:       "Найдите сумму двух чисел",
+			Difficulty:      domain.DifficultyEasy,
 		},
 	})
 	if len(results) != 1 || results[0].Status != importedStatus {

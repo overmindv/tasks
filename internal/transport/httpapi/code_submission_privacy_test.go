@@ -38,12 +38,33 @@ func TestCodeSubmissionPrivacyAcrossRoutes(t *testing.T) {
 
 	secret := "HIDDEN_" + strings.Repeat("INPUT_9f31", 1)
 	verdict := domain.ExecutionVerdictCheckerError
-	repo := &privacyRepository{submission: domain.CodeSubmission{ID: uuid.New(), UserID: uuid.New(), Status: domain.CodeSubmissionStatusCompleted, Verdict: &verdict,
-		Tests:       []domain.ExecutionTestResult{{TestID: "open-1", Stdout: secret, Stderr: secret, MemoryBytes: 2048}},
-		Execution:   &domain.ExecutionPhaseResult{Stdout: secret, Stderr: secret, DurationMS: 42},
-		Compilation: &domain.ExecutionPhaseResult{Stdout: secret, Stderr: secret},
-		Failure:     &domain.ExecutionFailure{Code: secret, Message: "https://artifact.invalid/" + secret},
-	}}
+	repo := &privacyRepository{
+		submission: domain.CodeSubmission{
+			ID:      uuid.New(),
+			UserID:  uuid.New(),
+			Status:  domain.CodeSubmissionStatusCompleted,
+			Verdict: &verdict,
+			Tests: []domain.ExecutionTestResult{{
+				TestID:      "open-1",
+				Stdout:      secret,
+				Stderr:      secret,
+				MemoryBytes: 2048,
+			}},
+			Execution: &domain.ExecutionPhaseResult{
+				Stdout:     secret,
+				Stderr:     secret,
+				DurationMS: 42,
+			},
+			Compilation: &domain.ExecutionPhaseResult{
+				Stdout: secret,
+				Stderr: secret,
+			},
+			Failure: &domain.ExecutionFailure{
+				Code:    secret,
+				Message: "https://artifact.invalid/" + secret,
+			},
+		},
+	}
 	mux := http.NewServeMux()
 	Register(mux, nil, nil, usecase.NewCodeSubmissionService(repo, usecase.CodeExecutionPolicy{}), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "token")
 	for _, kind := range []string{"owner", adminKind, "history", "other"} {
@@ -99,10 +120,23 @@ func TestCodeSubmissionDTOAllowsOnlyMarkedSamples(t *testing.T) {
 	t.Parallel()
 
 	v := domain.ExecutionVerdictAccepted
-	s := domain.CodeSubmission{Verdict: &v, Tests: []domain.ExecutionTestResult{
-		{TestID: "open-1", SampleVisible: true, Stdout: "public sample output", Stderr: "public sample stderr", Verdict: v},
-		{TestID: "hidden-1", Stdout: "HIDDEN_INPUT", Verdict: v},
-	}}
+	s := domain.CodeSubmission{
+		Verdict: &v,
+		Tests: []domain.ExecutionTestResult{
+			{
+				TestID:        "open-1",
+				SampleVisible: true,
+				Stdout:        "public sample output",
+				Stderr:        "public sample stderr",
+				Verdict:       v,
+			},
+			{
+				TestID:  "hidden-1",
+				Stdout:  "HIDDEN_INPUT",
+				Verdict: v,
+			},
+		},
+	}
 	raw, err := json.Marshal(responseCodeSubmission(s))
 	if err != nil {
 		t.Fatal(err)
@@ -123,19 +157,46 @@ func TestCodeSubmissionSourceIsOnlyAvailableToItsOwner(t *testing.T) {
 		ownership string
 		want      int
 	}{
-		{name: "owner", runMode: domain.RunModeGraded, ownership: "owner", want: http.StatusOK},
-		{name: "peer", runMode: domain.RunModeGraded, ownership: "other", want: http.StatusNotFound},
-		{name: "administrator", runMode: domain.RunModeGraded, ownership: adminKind, want: http.StatusNotFound},
-		{name: "editorial", runMode: domain.RunModeEditorial, ownership: "owner", want: http.StatusNotFound},
+		{
+			name:      "owner",
+			runMode:   domain.RunModeGraded,
+			ownership: "owner",
+			want:      http.StatusOK,
+		},
+		{
+			name:      "peer",
+			runMode:   domain.RunModeGraded,
+			ownership: "other",
+			want:      http.StatusNotFound,
+		},
+		{
+			name:      "administrator",
+			runMode:   domain.RunModeGraded,
+			ownership: adminKind,
+			want:      http.StatusNotFound,
+		},
+		{
+			name:      "editorial",
+			runMode:   domain.RunModeEditorial,
+			ownership: "owner",
+			want:      http.StatusNotFound,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
 			submission := domain.CodeSubmission{
-				ID: uuid.New(), UserID: uuid.New(), RunMode: test.runMode, SourceCode: source,
-				Tests: []domain.ExecutionTestResult{{Stdout: privateOutput}},
+				ID:         uuid.New(),
+				UserID:     uuid.New(),
+				RunMode:    test.runMode,
+				SourceCode: source,
+				Tests: []domain.ExecutionTestResult{{
+					Stdout: privateOutput,
+				}},
 			}
-			repo := &privacyRepository{submission: submission}
+			repo := &privacyRepository{
+				submission: submission,
+			}
 			mux := http.NewServeMux()
 			Register(mux, nil, nil, usecase.NewCodeSubmissionService(repo, usecase.CodeExecutionPolicy{}),
 				nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "token")

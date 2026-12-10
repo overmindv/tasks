@@ -91,18 +91,20 @@ func Build(app *parker.App) error {
 	}
 	taskService.WithPublicationChecks(topics, languageVersions)
 	codeSubmissionService := usecase.NewCodeSubmissionService(store, usecase.CodeExecutionPolicy{
-		MaxPendingPerUser: cfg.AdmissionMaxPerUser, MaxPendingTotal: cfg.AdmissionMaxTotal, AdmissionRetrySeconds: cfg.AdmissionRetrySeconds,
-		RequestsTopic:    cfg.KafkaRequestsTopic,
-		LearningOutcomes: cfg.LearningOutcomes,
-		TimeLimit:        cfg.CodeExecutionTimeout,
-		MemoryLimitBytes: cfg.CodeExecutionMemory,
-		MaxAttempts:      cfg.ExecutionMaxAttempts,
-		RetryGrace:       cfg.ExecutionRetryGrace,
-		PIDs:             cfg.ExecutionPIDs,
-		StdoutBytes:      cfg.ExecutionStdoutBytes,
-		StderrBytes:      cfg.ExecutionStderrBytes,
-		WorkspaceBytes:   cfg.ExecutionWorkspaceBytes,
-		LanguageVersions: languageVersions,
+		MaxPendingPerUser:     cfg.AdmissionMaxPerUser,
+		MaxPendingTotal:       cfg.AdmissionMaxTotal,
+		AdmissionRetrySeconds: cfg.AdmissionRetrySeconds,
+		RequestsTopic:         cfg.KafkaRequestsTopic,
+		LearningOutcomes:      cfg.LearningOutcomes,
+		TimeLimit:             cfg.CodeExecutionTimeout,
+		MemoryLimitBytes:      cfg.CodeExecutionMemory,
+		MaxAttempts:           cfg.ExecutionMaxAttempts,
+		RetryGrace:            cfg.ExecutionRetryGrace,
+		PIDs:                  cfg.ExecutionPIDs,
+		StdoutBytes:           cfg.ExecutionStdoutBytes,
+		StderrBytes:           cfg.ExecutionStderrBytes,
+		WorkspaceBytes:        cfg.ExecutionWorkspaceBytes,
+		LanguageVersions:      languageVersions,
 	}).WithExecutionMetrics(executionMetrics)
 	candidateService := usecase.NewCandidateService(store)
 	progressService := usecase.NewProgressService(store)
@@ -127,7 +129,14 @@ func Build(app *parker.App) error {
 	}
 	var suiteObjects usecase.SuiteObjectStore
 	if os.Getenv("TASKS_SUITE_S3_ENDPOINT") != "" || os.Getenv("TASKS_SUITE_S3_BUCKET") != "" || os.Getenv("TASKS_SUITE_S3_ACCESS_KEY_ID") != "" || os.Getenv("TASKS_SUITE_S3_SECRET_ACCESS_KEY") != "" {
-		suiteObjects, err = suitestore.New(suitestore.Config{Endpoint: os.Getenv("TASKS_SUITE_S3_ENDPOINT"), Region: os.Getenv("TASKS_SUITE_S3_REGION"), Bucket: os.Getenv("TASKS_SUITE_S3_BUCKET"), AccessKey: os.Getenv("TASKS_SUITE_S3_ACCESS_KEY_ID"), SecretKey: os.Getenv("TASKS_SUITE_S3_SECRET_ACCESS_KEY"), Prefix: os.Getenv("TASKS_SUITE_S3_PREFIX")})
+		suiteObjects, err = suitestore.New(suitestore.Config{
+			Endpoint:  os.Getenv("TASKS_SUITE_S3_ENDPOINT"),
+			Region:    os.Getenv("TASKS_SUITE_S3_REGION"),
+			Bucket:    os.Getenv("TASKS_SUITE_S3_BUCKET"),
+			AccessKey: os.Getenv("TASKS_SUITE_S3_ACCESS_KEY_ID"),
+			SecretKey: os.Getenv("TASKS_SUITE_S3_SECRET_ACCESS_KEY"),
+			Prefix:    os.Getenv("TASKS_SUITE_S3_PREFIX"),
+		})
 		if err != nil {
 			return err
 		}
