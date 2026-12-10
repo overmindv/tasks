@@ -139,7 +139,8 @@ func ValidateCandidateImport(input CandidateImport) error {
 		return fmt.Errorf("problem_list_position не может быть отрицательным")
 	}
 
-	return ValidateTaskInput(TaskInput{
+	// Импорт допускает пустое условие. Редактор должен заполнить его до одобрения.
+	return validateTaskInput(TaskInput{
 		Title:       input.Title,
 		Statement:   input.Statement,
 		TaskType:    TaskTypeProgramming,
@@ -147,7 +148,7 @@ func ValidateCandidateImport(input CandidateImport) error {
 		Tags:        input.Tags,
 		Examples:    input.Examples,
 		Constraints: input.Constraints,
-	})
+	}, true)
 }
 
 // NormalizeCandidateReview очищает редактируемые поля кандидата.

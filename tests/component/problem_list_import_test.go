@@ -260,3 +260,53 @@ func memberPositions(t *testing.T, ctx context.Context, pool *pgxpool.Pool, list
 
 	return positions
 }
+
+func TestIncompleteCandidateRequiresEditorialCompletion(t *testing.T) {
+	ctx := context.Background()
+	pool, store := problemListStore(t, ctx)
+	candidates := usecase.NewCandidateService(store)
+
+	item := problemListItems("https://leetcode.com/problem-list/"+uuid.NewString(), uuid.New())[0]
+	item.Statement = ""
+	item.Examples = []domain.TaskExample{{Input: "1", Output: "2"}}
+	if results := candidates.ImportBatch(ctx, []domain.CandidateImport{item}); !allStatuses(results, "imported") {
+		t.Fatalf("неполный кандидат не импортирован: %+v", results)
+	}
+	id, revision := candidateRef(t, ctx, pool, item.ExternalID)
+	candidate, err := candidates.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidate.Status != domain.CandidateStatusPending || candidate.Statement != "" ||
+		candidate.SourceID != item.SourceID || candidate.SourceURL != item.SourceURL ||
+		candidate.SourceHash != item.SourceHash || candidate.ExternalID != item.ExternalID || candidate.SourceName != item.SourceName {
+		t.Fatalf("неполное условие или атрибуция потеряны: %+v", candidate)
+	}
+	review := domain.CandidateReview{ExpectedRevision: revision, Title: item.Title, Difficulty: item.Difficulty, Examples: item.Examples}
+	actor := uuid.New()
+	if _, err := candidates.Approve(ctx, id, actor, review); err == nil {
+		t.Fatal("кандидат с пустым условием не должен создавать черновик")
+	}
+	review.Statement = "Условие проверено редактором."
+	draft, err := candidates.Approve(ctx, id, actor, review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft.Task.Status != domain.TaskStatusDraft {
+		t.Fatalf("одобрение должно создать черновик: %+v", draft.Task)
+	}
+	if draft.Version.Source == nil || draft.Version.Source.SourceURL != item.SourceURL ||
+		draft.Version.Source.SourceID != item.SourceID || len(draft.Version.Examples) != 1 {
+		t.Fatalf("черновик не сохранил оригинал и открытый пример: %+v", draft.Version)
+	}
+	suite, err := store.GetPublishedSuite(ctx, draft.Task.ID, draft.Version.ID)
+	if err != nil || suite != nil {
+		t.Fatalf("импортированный пример не должен создавать проверку: %v, %v", suite != nil, err)
+	}
+	definition := suiteDefinition()
+	definition.Checker = "unsupported"
+	suites := usecase.NewSuiteService(store, nil)
+	if _, err := suites.Create(ctx, draft.Task.ID, draft.Version.ID, definition); err == nil {
+		t.Fatal("неподдерживаемый способ проверки не должен сохраняться")
+	}
+}

@@ -186,10 +186,14 @@ func NormalizeTaskInput(input TaskInput) TaskInput {
 
 // ValidateTaskInput проверяет инварианты поддерживаемых тестов.
 func ValidateTaskInput(input TaskInput) error {
+	return validateTaskInput(input, false)
+}
+
+func validateTaskInput(input TaskInput, allowEmptyStatement bool) error {
 	if input.Title == "" || len([]rune(input.Title)) > MaxTitleLength {
 		return fmt.Errorf("название должно содержать от 1 до %d символов", MaxTitleLength)
 	}
-	if input.Statement == "" || len([]rune(input.Statement)) > MaxStatementLength {
+	if (input.Statement == "" && !allowEmptyStatement) || len([]rune(input.Statement)) > MaxStatementLength {
 		return fmt.Errorf("условие должно содержать от 1 до %d символов", MaxStatementLength)
 	}
 	if input.TaskType != TaskTypeSingleChoice && input.TaskType != TaskTypeMultipleChoice && input.TaskType != TaskTypeProgramming {
