@@ -659,11 +659,11 @@ func languageVersion(policy CodeExecutionPolicy, language domain.ProgrammingLang
 	}
 	switch language {
 	case domain.ProgrammingLanguageGo:
-		return "1.26"
+		return legacyGoRuntimeVersion
 	case domain.ProgrammingLanguageSQLite:
 		return "3.46"
 	default:
-		return "3.12"
+		return legacyPythonRuntimeVersion
 	}
 }
 

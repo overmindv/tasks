@@ -23,7 +23,7 @@ type SuiteService struct {
 }
 
 func NewSuiteService(r repository.Repository, o SuiteObjectStore, configured ...map[domain.ProgrammingLanguage]string) *SuiteService {
-	versions := map[domain.ProgrammingLanguage]string{domain.ProgrammingLanguagePython: "3.12", domain.ProgrammingLanguageGo: "1.26"}
+	versions := map[domain.ProgrammingLanguage]string{domain.ProgrammingLanguagePython: legacyPythonRuntimeVersion, domain.ProgrammingLanguageGo: legacyGoRuntimeVersion}
 	if len(configured) > 0 {
 		versions = make(map[domain.ProgrammingLanguage]string)
 		for k, v := range configured[0] {

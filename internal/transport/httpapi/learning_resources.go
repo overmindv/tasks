@@ -309,6 +309,6 @@ func (h resourceRoutes) writeError(w http.ResponseWriter, err error) {
 
 		return
 	}
-	h.logger.Error("не удалось прочитать каталог задач", "error", err)
+	h.logger.Error("не удалось прочитать каталог задач", errorField, err)
 	writeJSON(w, http.StatusServiceUnavailable, apperror.New("SERVICE_UNAVAILABLE", "каталог временно недоступен", http.StatusServiceUnavailable))
 }

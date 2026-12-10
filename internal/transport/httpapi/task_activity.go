@@ -189,6 +189,6 @@ func (h activityRoutes) writeError(w http.ResponseWriter, err error) {
 
 		return
 	}
-	h.logger.Error("не удалось прочитать журнал публикаций задач", "error", err)
+	h.logger.Error("не удалось прочитать журнал публикаций задач", errorField, err)
 	writeJSON(w, http.StatusServiceUnavailable, apperror.New("SERVICE_UNAVAILABLE", "журнал публикаций временно недоступен", http.StatusServiceUnavailable))
 }
