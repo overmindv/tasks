@@ -112,7 +112,7 @@ func TestLearningOutcomeChoiceTransaction(t *testing.T) {
 	store := postgresadapter.New(pool)
 	tasks := usecase.NewTaskService(store)
 	author, learner, topic, nextTopic := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	in := domain.TaskInput{TopicID: &topic, Title: "Choice", Statement: "Choose an answer", TaskType: domain.TaskTypeSingleChoice,
+	in := domain.TaskInput{TopicID: &topic, Title: "Choice", Statement: "Choose an answer", TaskType: domain.TaskTypeSingleChoice, Difficulty: domain.DifficultyMedium,
 		Options: []domain.OptionInput{{Text: "Wrong"}, {Text: "Answer", IsCorrect: true}}}
 	task := publishOutcomeFixture(t, tasks, author, in)
 	pick := usecase.SubmitInput{TaskVersionID: task.Version.ID, IdempotencyKey: uuid.New(), SelectedOptionIDs: []uuid.UUID{task.Version.Options[0].ID}}
@@ -137,6 +137,7 @@ func TestLearningOutcomeChoiceTransaction(t *testing.T) {
 	first := submit(learner)
 	old := readOutcome(t, pool, first.ID)
 	if old.Payload.LearnerID != learner || old.Payload.TaskID != task.Task.ID || old.Payload.TaskVersionID != task.Version.ID ||
+		old.Payload.Difficulty != domain.DifficultyMedium ||
 		old.Payload.Verdict != domain.ExecutionVerdictWrongAnswer || !old.Payload.FirstIndependentAttempt ||
 		!slices.Equal(old.Payload.TopicIDs, []uuid.UUID{topic}) || old.CorrelationID != nil {
 		t.Fatal("unexpected choice outcome:", old)
@@ -150,6 +151,7 @@ func TestLearningOutcomeChoiceTransaction(t *testing.T) {
 	}
 
 	in.TopicID = &nextTopic
+	in.Difficulty = domain.DifficultyHard
 	next, err := tasks.Update(ctx, task.Task.ID, in, author)
 	if err != nil {
 		t.Fatal(err)
@@ -158,6 +160,7 @@ func TestLearningOutcomeChoiceTransaction(t *testing.T) {
 	seedLegacyPublication(t, task.Task.ID, author)
 	nextEvent := readOutcome(t, pool, submit(learner).ID)
 	if nextEvent.Payload.FirstIndependentAttempt || nextEvent.Payload.TaskVersionID != next.Version.ID ||
+		nextEvent.Payload.Difficulty != domain.DifficultyHard ||
 		!slices.Equal(nextEvent.Payload.TopicIDs, []uuid.UUID{nextTopic}) || nextEvent.Payload.Verdict != domain.ExecutionVerdictAccepted {
 		t.Fatal("new version lost its topic snapshot or counted as the first attempt:", nextEvent)
 	}
