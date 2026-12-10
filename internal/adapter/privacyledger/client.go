@@ -16,12 +16,20 @@ import (
 )
 
 type Client struct {
-	URL, Token string
-	HTTP       *http.Client
+	URL   string
+	Token string
+	HTTP  *http.Client
 }
 
 func New(url, token string) *Client {
-	return &Client{URL: strings.TrimRight(url, "/"), Token: token, HTTP: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Client{
+		URL:   strings.TrimRight(url, "/"),
+		Token: token,
+		HTTP: &http.Client{
+			Timeout:       5 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
 }
 
 func (c *Client) request(ctx context.Context, method, path, body string) ([]byte, error) {
@@ -79,7 +87,11 @@ func (c *Client) Read(ctx context.Context, after int64) (usecase.DeletionPage, e
 		if e.EventID == uuid.Nil || e.AggregateID == uuid.Nil || e.EventID != e.Payload.RequestID || e.AggregateID != e.Payload.UserID || !e.Payload.Tombstone || e.EventType != "user.deleted.v1" || e.SchemaVersion != 1 || e.AggregateVersion < 1 || e.OccurredAt.IsZero() || page.NextAfter <= after {
 			return result, domain.ErrOutcomeSnapshot
 		}
-		result.Events = append(result.Events, domain.AccountDeletion{EventID: e.EventID, UserID: e.AggregateID, Version: e.AggregateVersion})
+		result.Events = append(result.Events, domain.AccountDeletion{
+			EventID: e.EventID,
+			UserID:  e.AggregateID,
+			Version: e.AggregateVersion,
+		})
 	}
 
 	return result, nil

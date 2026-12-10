@@ -29,8 +29,9 @@ type PrivacyLedger interface {
 }
 type PrivacyService struct {
 	PrivacyStore
-	Ledger                         PrivacyLedger
-	RawRetention, OutcomeRetention time.Duration
+	Ledger           PrivacyLedger
+	RawRetention     time.Duration
+	OutcomeRetention time.Duration
 }
 
 // SyncOnce продвигает cursor только после локального удаления и подтверждения Users.

@@ -27,7 +27,9 @@ type CandidateService struct {
 
 // NewCandidateService создаёт use-case очереди кандидатов.
 func NewCandidateService(store repository.Repository) *CandidateService {
-	return &CandidateService{repository: store}
+	return &CandidateService{
+		repository: store,
+	}
 }
 
 // ImportBatch валидирует и идемпотентно сохраняет каждый элемент независимо.
@@ -44,7 +46,9 @@ func (s *CandidateService) ImportBatch(ctx context.Context, inputs []domain.Cand
 			}
 			listPosition++
 		}
-		result := CandidateImportResult{ExternalID: input.ExternalID}
+		result := CandidateImportResult{
+			ExternalID: input.ExternalID,
+		}
 		if err := domain.ValidateCandidateImport(input); err != nil {
 			result.Status = "invalid"
 			result.Message = err.Error()
@@ -158,17 +162,34 @@ func (s *CandidateService) Approve(ctx context.Context, id, actorID uuid.UUID, r
 		}
 		taskID = uuid.New()
 		versionID := uuid.New()
-		task := domain.Task{ID: taskID, Status: domain.TaskStatusDraft, CreatedBy: actorID, UpdatedBy: actorID}
+		task := domain.Task{
+			ID:        taskID,
+			Status:    domain.TaskStatusDraft,
+			CreatedBy: actorID,
+			UpdatedBy: actorID,
+		}
 		if err := tx.InsertTask(ctx, task); err != nil {
 			return fmt.Errorf("insert approved task: %w", err)
 		}
 		version := domain.TaskVersion{
-			ID: versionID, TaskID: taskID, VersionNumber: 1, TopicID: candidate.TopicID,
-			Title: candidate.Title, Statement: candidate.Statement, TaskType: domain.TaskTypeProgramming,
-			Difficulty: candidate.Difficulty, CreatedBy: actorID, Tags: candidate.Tags,
-			Examples: candidate.Examples, Constraints: candidate.Constraints,
-			Source: &domain.TaskSource{SourceID: candidate.SourceID, SourceName: candidate.SourceName,
-				SourceURL: candidate.SourceURL, PublishedAt: candidate.SourcePublishedAt},
+			ID:            versionID,
+			TaskID:        taskID,
+			VersionNumber: 1,
+			TopicID:       candidate.TopicID,
+			Title:         candidate.Title,
+			Statement:     candidate.Statement,
+			TaskType:      domain.TaskTypeProgramming,
+			Difficulty:    candidate.Difficulty,
+			CreatedBy:     actorID,
+			Tags:          candidate.Tags,
+			Examples:      candidate.Examples,
+			Constraints:   candidate.Constraints,
+			Source: &domain.TaskSource{
+				SourceID:    candidate.SourceID,
+				SourceName:  candidate.SourceName,
+				SourceURL:   candidate.SourceURL,
+				PublishedAt: candidate.SourcePublishedAt,
+			},
 		}
 		if err := tx.InsertTaskVersion(ctx, version); err != nil {
 			return fmt.Errorf("insert approved task version: %w", err)
@@ -229,11 +250,23 @@ func (s *CandidateService) Reject(ctx context.Context, id, actorID uuid.UUID, ex
 // candidateFromImport создаёт pending-кандидата с первой revision.
 func candidateFromImport(input domain.CandidateImport) domain.TaskCandidate {
 	return domain.TaskCandidate{
-		ID: uuid.New(), Status: domain.CandidateStatusPending, Revision: 1, ExternalID: input.ExternalID,
-		SourceID: input.SourceID, SourceName: input.SourceName, SourceURL: input.SourceURL,
-		SourceHash: input.SourceHash, SourcePublishedAt: input.SourcePublishedAt, RetrievedAt: input.RetrievedAt,
-		CollectionJobID: input.CollectionJobID, Title: input.Title, Statement: input.Statement,
-		Difficulty: input.Difficulty, Tags: input.Tags, Examples: input.Examples, Constraints: input.Constraints,
+		ID:                  uuid.New(),
+		Status:              domain.CandidateStatusPending,
+		Revision:            1,
+		ExternalID:          input.ExternalID,
+		SourceID:            input.SourceID,
+		SourceName:          input.SourceName,
+		SourceURL:           input.SourceURL,
+		SourceHash:          input.SourceHash,
+		SourcePublishedAt:   input.SourcePublishedAt,
+		RetrievedAt:         input.RetrievedAt,
+		CollectionJobID:     input.CollectionJobID,
+		Title:               input.Title,
+		Statement:           input.Statement,
+		Difficulty:          input.Difficulty,
+		Tags:                input.Tags,
+		Examples:            input.Examples,
+		Constraints:         input.Constraints,
 		ProblemListPosition: input.ProblemListPosition,
 	}
 }

@@ -31,7 +31,11 @@ func NewSuiteService(r repository.Repository, o SuiteObjectStore, configured ...
 		}
 	}
 
-	return &SuiteService{repository: r, objects: o, versions: versions}
+	return &SuiteService{
+		repository: r,
+		objects:    o,
+		versions:   versions,
+	}
 }
 func suiteConflict() error {
 	return apperror.New("SUITE_CONFLICT", "suite revision or task version changed", http.StatusConflict)
@@ -40,7 +44,13 @@ func (s *SuiteService) Create(ctx context.Context, taskID, baseID uuid.UUID, def
 	if err := domain.ValidateSuite(definition, false); err != nil {
 		return domain.SuiteDraft{}, validation(err)
 	}
-	draft := domain.SuiteDraft{ID: uuid.New(), TaskID: taskID, BaseVersionID: baseID, Revision: 1, Definition: definition}
+	draft := domain.SuiteDraft{
+		ID:            uuid.New(),
+		TaskID:        taskID,
+		BaseVersionID: baseID,
+		Revision:      1,
+		Definition:    definition,
+	}
 	err := s.repository.WithinTransaction(ctx, func(tx repository.Repository) error {
 		task, err := tx.GetTask(ctx, taskID, true)
 		if err != nil {
@@ -163,7 +173,18 @@ func (s *SuiteService) Publish(ctx context.Context, id uuid.UUID, revision int, 
 		if versionErr != nil {
 			return versionErr
 		}
-		input := domain.TaskInput{TopicID: old.TopicID, Title: old.Title, Statement: old.Statement, TaskType: old.TaskType, Difficulty: old.Difficulty, EstimatedMinutes: old.EstimatedMinutes, Tags: old.Tags, Examples: old.Examples, Constraints: old.Constraints, Source: old.Source}
+		input := domain.TaskInput{
+			TopicID:          old.TopicID,
+			Title:            old.Title,
+			Statement:        old.Statement,
+			TaskType:         old.TaskType,
+			Difficulty:       old.Difficulty,
+			EstimatedMinutes: old.EstimatedMinutes,
+			Tags:             old.Tags,
+			Examples:         old.Examples,
+			Constraints:      old.Constraints,
+			Source:           old.Source,
+		}
 		if task.Status == domain.TaskStatusPublished {
 			if statusErr := tx.SetTaskStatus(ctx, d.TaskID, domain.TaskStatusDraft, actor); statusErr != nil {
 				return statusErr
@@ -178,7 +199,16 @@ func (s *SuiteService) Publish(ctx context.Context, id uuid.UUID, revision int, 
 				return contentErr
 			}
 		}
-		published = domain.PublishedSuite{TaskID: d.TaskID, TaskVersionID: next.ID, Reference: domain.SuiteReference{ID: d.ID, Version: version, ChecksumSHA256: hash}, Definition: d.Definition}
+		published = domain.PublishedSuite{
+			TaskID:        d.TaskID,
+			TaskVersionID: next.ID,
+			Reference: domain.SuiteReference{
+				ID:             d.ID,
+				Version:        version,
+				ChecksumSHA256: hash,
+			},
+			Definition: d.Definition,
+		}
 		if publishedErr := tx.InsertPublishedSuite(ctx, published); publishedErr != nil {
 			return publishedErr
 		}

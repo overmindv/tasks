@@ -11,7 +11,10 @@ import (
 
 // RegisterSuites регистрирует только административные операции, отдельно от public DTO.
 func RegisterSuites(router Router, service *usecase.SuiteService, logger *slog.Logger) {
-	h := &suiteHandler{service: service, logger: logger}
+	h := &suiteHandler{
+		service: service,
+		logger:  logger,
+	}
 	router.HandleFunc("POST /v1/admin/tasks/{id}/suite-drafts", h.create)
 	router.HandleFunc("GET /v1/admin/suite-drafts/{id}", h.get)
 	router.HandleFunc("PUT /v1/admin/suite-drafts/{id}", h.update)

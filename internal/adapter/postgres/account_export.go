@@ -20,7 +20,10 @@ var (
 )
 
 func (r *Postgres) AccountExport(ctx context.Context, userID uuid.UUID, cursor, watermark string, limit int) (domain.AccountExportPage, error) {
-	result := domain.AccountExportPage{UserID: userID, Records: []domain.AccountExportRecord{}}
+	result := domain.AccountExportPage{
+		UserID:  userID,
+		Records: []domain.AccountExportRecord{},
+	}
 	if userID == uuid.Nil || limit < 1 || limit > 100 {
 		return result, domain.ErrOutcomeSnapshot
 	}
@@ -41,7 +44,10 @@ func (r *Postgres) AccountExport(ctx context.Context, userID uuid.UUID, cursor, 
 	if err != nil {
 		return result, err
 	}
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel:   pgx.RepeatableRead,
+		AccessMode: pgx.ReadOnly,
+	})
 	if err != nil {
 		return result, err
 	}
@@ -115,7 +121,9 @@ func (r *Postgres) AccountExport(ctx context.Context, userID uuid.UUID, cursor, 
 }
 
 func (r *Postgres) makeAccountExport(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel: pgx.ReadCommitted,
+	})
 	if err != nil {
 		return uuid.Nil, err
 	}

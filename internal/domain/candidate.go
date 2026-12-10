@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// CandidateStatus описывает lifecycle собранной задачи до публикации.
+// CandidateStatus задаёт этап обработки собранной задачи до публикации.
 type CandidateStatus string
 
 const (
@@ -48,7 +48,7 @@ type TaskCandidate struct {
 	UpdatedAt           time.Time
 }
 
-// CandidateImport описывает service-to-service payload от task-hunter.
+// CandidateImport содержит данные, которые task-hunter передаёт при импорте кандидата.
 type CandidateImport struct {
 	ExternalID        string
 	SourceID          string
@@ -174,7 +174,7 @@ func NormalizeCandidateReview(input CandidateReview) CandidateReview {
 	return input
 }
 
-// ValidateCandidateReview проверяет optimistic revision и содержимое после модерации.
+// ValidateCandidateReview проверяет ожидаемый номер ревизии и содержимое после модерации.
 func ValidateCandidateReview(input CandidateReview) error {
 	if input.ExpectedRevision <= 0 {
 		return fmt.Errorf("expected_revision должен быть положительным")

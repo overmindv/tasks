@@ -108,12 +108,25 @@ func (h *Handler) importCandidates(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		entry := domain.CandidateImport{
-			ExternalID: item.ExternalID, SourceID: item.SourceID, SourceName: item.SourceName,
-			SourceURL: item.SourceURL, SourceHash: item.SourceHash, SourcePublishedAt: item.SourcePublishedAt,
-			RetrievedAt: item.RetrievedAt, CollectionJobID: jobID, Title: item.Title, Statement: item.Statement,
-			Difficulty: domain.Difficulty(item.Difficulty), Tags: item.Tags, Constraints: item.Constraints,
+			ExternalID:        item.ExternalID,
+			SourceID:          item.SourceID,
+			SourceName:        item.SourceName,
+			SourceURL:         item.SourceURL,
+			SourceHash:        item.SourceHash,
+			SourcePublishedAt: item.SourcePublishedAt,
+			RetrievedAt:       item.RetrievedAt,
+			CollectionJobID:   jobID,
+			Title:             item.Title,
+			Statement:         item.Statement,
+			Difficulty:        domain.Difficulty(item.Difficulty),
+			Tags:              item.Tags,
+			Constraints:       item.Constraints,
 			Examples: lo.Map(item.Examples, func(example exampleInput, _ int) domain.TaskExample {
-				return domain.TaskExample{Input: example.Input, Output: example.Output, Explanation: example.Explanation}
+				return domain.TaskExample{
+					Input:       example.Input,
+					Output:      example.Output,
+					Explanation: example.Explanation,
+				}
 			}),
 			ProblemListPosition: item.ProblemListPosition,
 		}
@@ -141,7 +154,11 @@ func (h *Handler) listCandidates(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	filter := domain.CandidateFilter{SourceID: strings.TrimSpace(r.URL.Query().Get("source_id")), Limit: limit, Offset: offset}
+	filter := domain.CandidateFilter{
+		SourceID: strings.TrimSpace(r.URL.Query().Get("source_id")),
+		Limit:    limit,
+		Offset:   offset,
+	}
 	if value := r.URL.Query().Get("status"); value != "" {
 		status := domain.CandidateStatus(value)
 		if status != domain.CandidateStatusPending && status != domain.CandidateStatusApproved && status != domain.CandidateStatusRejected {
@@ -176,7 +193,11 @@ func (h *Handler) listCandidates(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	writeJSON(w, http.StatusOK, listResponse[candidateResponse]{Items: lo.Map(items, func(item domain.TaskCandidate, _ int) candidateResponse { return responseCandidate(item) }), Limit: filter.Limit, Offset: filter.Offset})
+	writeJSON(w, http.StatusOK, listResponse[candidateResponse]{
+		Items:  lo.Map(items, func(item domain.TaskCandidate, _ int) candidateResponse { return responseCandidate(item) }),
+		Limit:  filter.Limit,
+		Offset: filter.Offset,
+	})
 }
 
 // getCandidate возвращает один элемент очереди.
@@ -279,10 +300,19 @@ func decodeCandidateReview(w http.ResponseWriter, r *http.Request) (domain.Candi
 	}
 
 	return domain.CandidateReview{
-		ExpectedRevision: input.ExpectedRevision, TopicID: topicID, Title: input.Title, Statement: input.Statement,
-		Difficulty: domain.Difficulty(input.Difficulty), Tags: input.Tags, Constraints: input.Constraints,
+		ExpectedRevision: input.ExpectedRevision,
+		TopicID:          topicID,
+		Title:            input.Title,
+		Statement:        input.Statement,
+		Difficulty:       domain.Difficulty(input.Difficulty),
+		Tags:             input.Tags,
+		Constraints:      input.Constraints,
 		Examples: lo.Map(input.Examples, func(example exampleInput, _ int) domain.TaskExample {
-			return domain.TaskExample{Input: example.Input, Output: example.Output, Explanation: example.Explanation}
+			return domain.TaskExample{
+				Input:       example.Input,
+				Output:      example.Output,
+				Explanation: example.Explanation,
+			}
 		}),
 	}, true
 }
@@ -302,15 +332,33 @@ func (h *Handler) requireIngestToken(w http.ResponseWriter, r *http.Request) boo
 // responseCandidate преобразует доменную очередь в административный DTO.
 func responseCandidate(item domain.TaskCandidate) candidateResponse {
 	return candidateResponse{
-		ID: item.ID.String(), Status: string(item.Status), Revision: item.Revision, ExternalID: item.ExternalID,
-		SourceID: item.SourceID, SourceName: item.SourceName, SourceURL: item.SourceURL,
-		SourcePublishedAt: item.SourcePublishedAt, RetrievedAt: item.RetrievedAt, CollectionJobID: item.CollectionJobID.String(),
-		TopicID: optionalUUIDString(item.TopicID), ProblemListID: optionalUUIDString(item.ProblemListID), Title: item.Title, Statement: item.Statement,
-		Difficulty: string(item.Difficulty), Tags: item.Tags, Constraints: item.Constraints,
+		ID:                item.ID.String(),
+		Status:            string(item.Status),
+		Revision:          item.Revision,
+		ExternalID:        item.ExternalID,
+		SourceID:          item.SourceID,
+		SourceName:        item.SourceName,
+		SourceURL:         item.SourceURL,
+		SourcePublishedAt: item.SourcePublishedAt,
+		RetrievedAt:       item.RetrievedAt,
+		CollectionJobID:   item.CollectionJobID.String(),
+		TopicID:           optionalUUIDString(item.TopicID),
+		ProblemListID:     optionalUUIDString(item.ProblemListID),
+		Title:             item.Title,
+		Statement:         item.Statement,
+		Difficulty:        string(item.Difficulty),
+		Tags:              item.Tags,
+		Constraints:       item.Constraints,
 		Examples: lo.Map(item.Examples, func(example domain.TaskExample, _ int) exampleInput {
-			return exampleInput{Input: example.Input, Output: example.Output, Explanation: example.Explanation}
+			return exampleInput{
+				Input:       example.Input,
+				Output:      example.Output,
+				Explanation: example.Explanation,
+			}
 		}),
-		ApprovedTaskID: optionalUUIDString(item.ApprovedTaskID), RejectionReason: item.RejectionReason,
-		CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
+		ApprovedTaskID:  optionalUUIDString(item.ApprovedTaskID),
+		RejectionReason: item.RejectionReason,
+		CreatedAt:       item.CreatedAt,
+		UpdatedAt:       item.UpdatedAt,
 	}
 }

@@ -17,7 +17,10 @@ type progressHandler struct {
 }
 
 func RegisterProgress(router Router, service *usecase.ProgressService, logger *slog.Logger) {
-	h := &progressHandler{service: service, logger: logger}
+	h := &progressHandler{
+		service: service,
+		logger:  logger,
+	}
 	router.HandleFunc("GET /v1/me/practice-progress", h.mine)
 	router.HandleFunc("GET /v1/users/{id}/practice-progress", h.user)
 	router.HandleFunc("PUT /v1/me/practice-progress/visibility", h.visibility)

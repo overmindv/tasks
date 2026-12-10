@@ -87,7 +87,15 @@ func (s *CodeSubmissionService) Replay(ctx context.Context, id, expected, actor 
 			return encodeErr
 		}
 
-		return tx.InsertOutboxMessage(ctx, domain.OutboxMessage{ID: uuid.New(), AggregateID: id, Topic: s.policy.RequestsTopic, MessageKey: id.String(), Payload: payload, AvailableAt: now, CreatedAt: now})
+		return tx.InsertOutboxMessage(ctx, domain.OutboxMessage{
+			ID:          uuid.New(),
+			AggregateID: id,
+			Topic:       s.policy.RequestsTopic,
+			MessageKey:  id.String(),
+			Payload:     payload,
+			AvailableAt: now,
+			CreatedAt:   now,
+		})
 	})
 	if err == nil {
 		s.metrics.Attempt(observability.ReplayAttempt)

@@ -166,7 +166,12 @@ func (s *CodeSubmissionService) submit(ctx context.Context, taskID, userID uuid.
 			return err
 		}
 		if own >= s.policy.MaxPendingPerUser || total >= s.policy.MaxPendingTotal {
-			return &apperror.Error{Code: apperror.RateLimited, Message: "submission capacity unavailable", Status: http.StatusTooManyRequests, RetryAfterSeconds: s.policy.AdmissionRetrySeconds}
+			return &apperror.Error{
+				Code:              apperror.RateLimited,
+				Message:           "submission capacity unavailable",
+				Status:            http.StatusTooManyRequests,
+				RetryAfterSeconds: s.policy.AdmissionRetrySeconds,
+			}
 		}
 		task, taskErr := tx.GetTask(ctx, taskID, true)
 		if taskErr != nil {
@@ -591,11 +596,18 @@ func (s *CodeSubmissionService) retryOrFail(ctx context.Context, tx repository.R
 	if current.Attempts >= s.policy.MaxAttempts {
 		verdict := domain.ExecutionVerdictInfrastructureError
 		updated, err := tx.CompleteCodeSubmission(ctx, domain.CodeSubmission{
-			ID: current.ID, TaskID: current.TaskID, TaskVersionID: current.TaskVersionID,
-			ExecutionID: current.ExecutionID, CorrelationID: current.CorrelationID,
-			Status: domain.CodeSubmissionStatusCompleted, Verdict: &verdict,
-			Tests:       []domain.ExecutionTestResult{},
-			Failure:     &domain.ExecutionFailure{Code: "attempts_exhausted", Message: "execution attempts exhausted"},
+			ID:            current.ID,
+			TaskID:        current.TaskID,
+			TaskVersionID: current.TaskVersionID,
+			ExecutionID:   current.ExecutionID,
+			CorrelationID: current.CorrelationID,
+			Status:        domain.CodeSubmissionStatusCompleted,
+			Verdict:       &verdict,
+			Tests:         []domain.ExecutionTestResult{},
+			Failure: &domain.ExecutionFailure{
+				Code:    "attempts_exhausted",
+				Message: "execution attempts exhausted",
+			},
 			CompletedAt: &at,
 		})
 		if err != nil {
@@ -680,7 +692,10 @@ func executionPhaseFromResult(result execution.RunResult) *domain.ExecutionPhase
 // Вердикт вычисляется в tasks: sandbox возвращает только вывод и мета-данные.
 func verdictFromRunResult(result execution.RunResult, expected []domain.TaskExample, checker ...string) (domain.ExecutionVerdict, []domain.ExecutionTestResult, *domain.ExecutionFailure) {
 	if !validResultCases(result, len(expected)) {
-		return domain.ExecutionVerdictInfrastructureError, nil, &domain.ExecutionFailure{Code: "INVALID_EXECUTION_RESULT", Message: "invalid execution result"}
+		return domain.ExecutionVerdictInfrastructureError, nil, &domain.ExecutionFailure{
+			Code:    "INVALID_EXECUTION_RESULT",
+			Message: "invalid execution result",
+		}
 	}
 	if len(result.Cases) == 0 {
 		return runLevelVerdict(result)
@@ -995,12 +1010,23 @@ func applyExecutionSuite(req *execution.RunRequest, suite *domain.PublishedSuite
 	req.Execution.Suite = &ref
 	req.Language.Version = suite.Definition.LanguageVersion
 	l := suite.Definition.Limits
-	req.Limits = execution.Limits{CPUms: l.CPUms, Wallms: l.Wallms, MemoryMB: l.MemoryMB, PIDs: l.PIDs, StdoutBytes: l.StdoutBytes, StderrBytes: l.StderrBytes, WorkspaceBytes: l.WorkspaceBytes}
+	req.Limits = execution.Limits{
+		CPUms:          l.CPUms,
+		Wallms:         l.Wallms,
+		MemoryMB:       l.MemoryMB,
+		PIDs:           l.PIDs,
+		StdoutBytes:    l.StdoutBytes,
+		StderrBytes:    l.StderrBytes,
+		WorkspaceBytes: l.WorkspaceBytes,
+	}
 }
 func suiteExamples(suite *domain.PublishedSuite) []domain.TaskExample {
 	cases := make([]domain.TaskExample, len(suite.Definition.Cases))
 	for i, c := range suite.Definition.Cases {
-		cases[i] = domain.TaskExample{Input: c.Input, Output: c.Output}
+		cases[i] = domain.TaskExample{
+			Input:  c.Input,
+			Output: c.Output,
+		}
 	}
 
 	return cases

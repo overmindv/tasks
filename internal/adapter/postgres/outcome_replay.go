@@ -16,7 +16,10 @@ func (r *Postgres) outcomeSnapshot(ctx context.Context, watermark, epoch int64) 
 	if watermark < 0 || epoch < 0 {
 		return nil, manifest, domain.ErrOutcomeSnapshot
 	}
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel:   pgx.RepeatableRead,
+		AccessMode: pgx.ReadOnly,
+	})
 	if err != nil {
 		return nil, manifest, err
 	}
@@ -82,7 +85,9 @@ func (r *Postgres) OutcomeManifest(ctx context.Context, watermark, epoch int64) 
 }
 
 func (r *Postgres) OutcomeReplay(ctx context.Context, watermark, epoch, after int64, limit int) (domain.OutcomeReplayPage, error) {
-	result := domain.OutcomeReplayPage{Events: []domain.OutcomeReplayEntry{}}
+	result := domain.OutcomeReplayPage{
+		Events: []domain.OutcomeReplayEntry{},
+	}
 	if epoch < 1 || after < 0 || after > watermark || limit < 1 || limit > 100 {
 		return result, domain.ErrOutcomeSnapshot
 	}

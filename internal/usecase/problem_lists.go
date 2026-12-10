@@ -16,7 +16,9 @@ type ProblemListService struct {
 
 // NewProblemListService создаёт use-case списков задач.
 func NewProblemListService(store repository.Repository) *ProblemListService {
-	return &ProblemListService{repository: store}
+	return &ProblemListService{
+		repository: store,
+	}
 }
 
 // List возвращает пагинированный журнал списков задач.

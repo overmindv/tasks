@@ -26,7 +26,10 @@ func unpublishedSuiteDraft(id uuid.UUID, revision int) jet.BoolExpression {
 }
 
 func (r *Postgres) GetPublishedSuite(ctx context.Context, taskID, versionID uuid.UUID) (*domain.PublishedSuite, error) {
-	s := domain.PublishedSuite{TaskID: taskID, TaskVersionID: versionID}
+	s := domain.PublishedSuite{
+		TaskID:        taskID,
+		TaskVersionID: versionID,
+	}
 	var raw []byte
 	var checksum string
 	v := publishedSuites

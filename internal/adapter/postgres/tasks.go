@@ -231,7 +231,10 @@ func (r *Postgres) ListTaskDetails(ctx context.Context, filter domain.TaskFilter
 		if scanErr != nil {
 			return nil, fmt.Errorf("scan task list row: %w", scanErr)
 		}
-		items = append(items, domain.TaskDetail{Task: task, Version: version})
+		items = append(items, domain.TaskDetail{
+			Task:    task,
+			Version: version,
+		})
 	}
 	if rowsErr := rows.Err(); rowsErr != nil {
 		return nil, fmt.Errorf("iterate task list: %w", rowsErr)

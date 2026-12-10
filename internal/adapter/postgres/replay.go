@@ -33,7 +33,10 @@ func (r *Postgres) ReplayCodeSubmission(ctx context.Context, id, expected, next,
 		QUERY(jet.SELECT(cs.ID.From(changed), cs.ExecutionID.From(changed), jet.UUID(next), jet.UUID(actor),
 			cs.Attempts.From(changed), jet.TimestampzT(at)).FROM(changed))
 	statement := jet.WITH(previous.AS(locked), changed.AS(reset))(writeAudit)
-	tag, err := execStmt(ctx, r.query, materialized{Statement: statement, name: "previous"})
+	tag, err := execStmt(ctx, r.query, materialized{
+		Statement: statement,
+		name:      "previous",
+	})
 	if err != nil {
 		return false, err
 	}
