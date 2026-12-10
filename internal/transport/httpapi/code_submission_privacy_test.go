@@ -111,3 +111,62 @@ func TestCodeSubmissionDTOAllowsOnlyMarkedSamples(t *testing.T) {
 		t.Fatalf("bad public projection: %s", raw)
 	}
 }
+
+func TestCodeSubmissionSourceIsOnlyAvailableToItsOwner(t *testing.T) {
+	t.Parallel()
+
+	const source = "\nfor n in range(2):\n    print(n)\n"
+	const privateOutput = "PRIVATE_CHECK_OUTPUT"
+	for _, test := range []struct {
+		name      string
+		runMode   domain.RunMode
+		ownership string
+		want      int
+	}{
+		{name: "owner", runMode: domain.RunModeGraded, ownership: "owner", want: http.StatusOK},
+		{name: "peer", runMode: domain.RunModeGraded, ownership: "other", want: http.StatusNotFound},
+		{name: "administrator", runMode: domain.RunModeGraded, ownership: adminKind, want: http.StatusNotFound},
+		{name: "editorial", runMode: domain.RunModeEditorial, ownership: "owner", want: http.StatusNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			submission := domain.CodeSubmission{
+				ID: uuid.New(), UserID: uuid.New(), RunMode: test.runMode, SourceCode: source,
+				Tests: []domain.ExecutionTestResult{{Stdout: privateOutput}},
+			}
+			repo := &privacyRepository{submission: submission}
+			mux := http.NewServeMux()
+			Register(mux, nil, nil, usecase.NewCodeSubmissionService(repo, usecase.CodeExecutionPolicy{}),
+				nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "token")
+			actorID := submission.UserID.String()
+			if test.ownership != "owner" {
+				actorID = uuid.NewString()
+			}
+			req := httptest.NewRequest(http.MethodGet, "/v1/code-submissions/"+submission.ID.String()+"/source", nil)
+			req.Header.Set("X-User-ID", actorID)
+			if test.ownership == adminKind {
+				req.Header.Set("X-User-Roles", adminKind)
+			}
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != test.want || rec.Header().Get("Cache-Control") != resourceNoStore {
+				t.Fatalf("unexpected status/headers: status=%d cache=%q", rec.Code, rec.Header().Get("Cache-Control"))
+			}
+			if strings.Contains(rec.Body.String(), privateOutput) {
+				t.Fatal("response exposes private grader output")
+			}
+			if test.want != http.StatusOK {
+				if strings.Contains(rec.Body.String(), "print(n)") {
+					t.Fatal("response exposes the submitted source")
+				}
+
+				return
+			}
+			var result map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || len(result) != 1 || result["source_code"] != source {
+				t.Fatal("expected only the original source, including whitespace")
+			}
+		})
+	}
+}
